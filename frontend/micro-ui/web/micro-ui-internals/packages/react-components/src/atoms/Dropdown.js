@@ -238,7 +238,7 @@ const Dropdown = (props) => {
               <div className={`cp profile-dropdown--item display: flex `} key={"-1"} onClick={()=>{
                 
               }}>
-                {<span> {props.t ? props.t("CMN_NOOPTION") : "CMN_NOOPTION"}</span>}
+                {<span> {(() => { const v = props.t ? props.t("CMN_NOOPTION") : ""; return v && v !== "CMN_NOOPTION" ? v : "No options available"; })()}</span>}
               </div>
             )}
           </div>

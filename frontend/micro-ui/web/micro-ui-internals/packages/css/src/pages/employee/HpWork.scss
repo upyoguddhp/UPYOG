@@ -380,3 +380,17 @@ $wrk-focus: rgba(29, 79, 216, 0.22);
 .erp-act--ico:nth-child(n+3):not(.erp-act--danger):not(.erp-act--pay) { background: #fff; color: #1f3a8a; box-shadow: none; }
 .erp-table .erp-table__acts .wrk-bill__acts { flex-wrap: nowrap; gap: 6px; }
 @media (min-width: 900px) { .erp-table .erp-table__acts { width: 1%; white-space: nowrap; } }
+
+/* search / arrears lookup: the ID box gets the widest column so a full GB / property ID is visible */
+@media (min-width: 900px) { .wrk-erp .erp-fs .wrk-billgrid.wrk-billgrid--find { grid-template-columns: auto minmax(300px, 2.2fr) minmax(0, 1fr) auto !important; } }
+.wrk-erp .wrk-billgrid--find input[type="text"], .wrk-erp .wrk-billgrid--find input:not([type]) { min-width: 0; text-overflow: clip; }
+
+/* workflow action popup (Reject / Return / Verify): body class renamed so it no longer inherits the full-screen .wrk-modal overlay */
+.wrk-amodal { display: grid; gap: 14px; padding-top: 12px; position: static; }
+.wrk-amodal .wrk-field { display: grid; gap: 6px; }
+.wrk-amodal .wrk-field > span { font-weight: 700; color: #14224d; font-size: 14px; }
+.wrk-amodal textarea { width: 100%; box-sizing: border-box; min-height: 110px; padding: 12px 14px; border: 1px solid #aab6d0; border-radius: 12px; font: inherit; resize: vertical; background: #fff; }
+.wrk-amodal textarea:focus-visible { outline: 3px solid #ffb066; outline-offset: 1px; border-color: #1f3a8a; }
+.wrk-amodal .bkg-ss__panel { position: static; margin-top: 6px; box-shadow: none; width: auto; }
+.wrk-amodal .bkg-ss__list { max-height: 200px; }
+@media print { .wrk-amodal { display: none; } }

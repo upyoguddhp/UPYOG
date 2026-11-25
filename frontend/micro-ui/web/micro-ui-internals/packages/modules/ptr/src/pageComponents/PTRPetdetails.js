@@ -79,8 +79,8 @@ const PTRPetdetails = ({ config, onSelect, userType, formData, setError, formSta
 
   let pet_sex = [];    //for pet gender 
 
-  Pet_Sex &&
-    Pet_Sex.map((ptrgenders) => {
+  // MDMS (common-masters.GenderType) may be empty for a tenant: fall back to the standard codes
+  (Pet_Sex && Pet_Sex.length ? Pet_Sex : [{ code: "MALE" }, { code: "FEMALE" }]).map((ptrgenders) => {
       if (ptrgenders.code !== "TRANSGENDER")
         pet_sex.push({ i18nKey: `PTR_GENDER_${ptrgenders.code}`, code: `${ptrgenders.code}`, name: `${ptrgenders.code}` });
     });

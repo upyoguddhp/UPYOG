@@ -43,7 +43,7 @@ const ActionModal = ({ action, tenantId, assigneeRoles, commentMax, saving, onSu
           <h2>{action.label}</h2>
           <button type="button" className="npt-modal__close" onClick={onClose} aria-label={tt("WRK_MODAL_CANCEL")}><WRKIcon name="close" size={20} /></button>
         </div>
-        <div className="npt-modal__body wrk-modal">
+        <div className="npt-modal__body wrk-amodal">
           <label className="wrk-field">
             <span>{tt("WRK_MODAL_COMMENT")}{needComment ? " *" : ""}</span>
             <textarea value={comment} maxLength={commentMax || 500} placeholder={tt("WRK_MODAL_COMMENT_PH")} onChange={(e) => setComment(e.target.value)} />

@@ -1,6 +1,6 @@
 import React, { Fragment } from "react";
 import { ArrowRightInbox } from "./svgindex";
-import { Link } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 
 // const EmployeeModuleCard = ({ Icon, moduleName, kpis = [], links = [], isCitizen = false, className, styles, longModuleName=false, FsmHideCount }) => {
 //   return (
@@ -50,8 +50,23 @@ import { Link } from "react-router-dom";
 //   );
 // };
 const EmployeeModuleCard = ({ Icon, moduleName, kpis = [], links = [], isCitizen = false, className, styles, FsmHideCount }) => {
+  const history = useHistory();
+  // the whole card opens the module's first link (clicks on the links themselves keep working)
+  const first = [...links, ...kpis].map((l) => l && l.link).find(Boolean);
+  const open = (e) => {
+    if (!first || (e.target.closest && e.target.closest("a,button"))) return;
+    if (/^https?:/i.test(first)) window.location.assign(first);
+    else history.push(first);
+  };
   return (
-    <div className={className ? "employeeCard card-home customEmployeeCard" : "employeeCard card-home customEmployeeCard"} style={className ? {} : styles}>
+    <div
+      className={className ? "employeeCard card-home customEmployeeCard" : "employeeCard card-home customEmployeeCard"}
+      style={{ ...(className ? {} : styles || {}), ...(first ? { cursor: "pointer" } : {}) }}
+      onClick={open}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), open(e))}
+      role={first ? "link" : undefined}
+      tabIndex={first ? 0 : undefined}
+    >
       <div className="employeeCustomCard" style={{ width: "100%", height: "85%", position: "relative" }}>
         <span className="text-employee-card">{moduleName}</span>
         <span className="logo-removeBorderRadiusLogo" style={{ position: "absolute", right: "10%", top: "10%" }}>{Icon}</span>

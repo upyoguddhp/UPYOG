@@ -69,6 +69,13 @@ const AllServices = ({ linkData, isLoading, modules }) => {
           };
         })
         .filter((s) => s.links.length)
+        // two modules with the same display name (PGR + Grievance) show as one card
+        .reduce((acc, s) => {
+          const same = acc.find((x) => x.name.trim().toLowerCase() === s.name.trim().toLowerCase());
+          if (!same) return [...acc, s];
+          s.links.forEach((l) => { if (!same.links.some((k) => k.navigationURL === l.navigationURL)) same.links.push(l); });
+          return acc;
+        }, [])
         .map((s) => ({ ...s, cat: categoryOf(s, settings[s.code.toLowerCase()]), order: [settings[s.code.toLowerCase()]?.order, moduleOrder(s.links)].find((v) => v !== undefined && v !== null && v !== "" && v !== Infinity) }))),
     [linkData, settings, t]
   );
