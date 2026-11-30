@@ -305,6 +305,7 @@ public class NOCService {
 		    String applicantName = citizenDetail.path("applicantName").asText("");
 		    String address = propertyDetail.path("address").asText("");
 		    String propertyId = propertyDetail.path("propertyId").asText("");
+		    String garbageId = propertyDetail.path("garbageId").asText("");
 		    String ulbName = propertyDetail.path("ulbName").asText("");
 		    String ulbType = propertyDetail.path("ulbType").asText("");
 		   
@@ -319,6 +320,7 @@ public class NOCService {
 		    template = template.replace("{{address}}", address);
 		    template = template.replace("{{financialYear}}", finYear);
 		    template = template.replace("{{propertyId}}", propertyId);
+		    template = template.replace("{{garbageId}}", garbageId);
 		    template = template.replace("{{ulbName}}", ulbName);
 		    template = template.replace("{{ulbType}}", ulbType);
 
