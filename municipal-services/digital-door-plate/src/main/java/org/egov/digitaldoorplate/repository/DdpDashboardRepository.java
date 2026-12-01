@@ -52,6 +52,13 @@ public class DdpDashboardRepository {
 			+ "CASE WHEN " + ULB_REJECTED + " THEN 'ULB' ELSE 'VENDOR' END AS rejected_by, "
 			+ "(SELECT app.application_no FROM eg_grbg_application app WHERE app.garbage_id = acc.garbage_id LIMIT 1) AS app_no, "
 			+ STAGE_SQL + " AS stage, "
+			// milestones for the ULB report. ddp_print_verified and ulb_verified are also set by rejections.
+			+ "(UPPER(COALESCE(d.vendor_print_verified,'')) <> 'REJECTED' AND (COALESCE(d.ddp_print_verified,false) "
+			+ "OR UPPER(COALESCE(d.vendor_print_verified,'')) = 'VERIFIED')) AS vendor_verified, "
+			+ "COALESCE(d.ddp_dispatched,false) AS dispatched, "
+			+ "EXISTS (SELECT 1 FROM eg_grbg_ddp_dispatch rb WHERE rb.batch_no = d.batch_no AND rb.status = 'RECEIVED') AS batch_received, "
+			+ "COALESCE(d.ulb_verified,false) AS ulb_acted, "
+			+ "(" + ULB_REJECTED + " AND NOT COALESCE(d.installation_done,false)) AS ulb_rejected, "
 			// GREATEST skips nulls; the result stays null when no real timestamp exists
 			+ "GREATEST((SELECT MAX(a.performed_at) FROM eg_grbg_account_ddp_audit a "
 			+ "WHERE a.garbage_account_uuid = d.garbage_account_uuid AND a." + REAL_EVENTS + "), "
@@ -167,6 +174,24 @@ public class DdpDashboardRepository {
 				+ "SELECT tenant_id AS \"tenantId\", COUNT(*) AS total, "
 				+ "COUNT(*) FILTER (WHERE stage = 'INSTALLED') AS installed FROM plates "
 				+ "WHERE stage <> 'NOT_READY' GROUP BY tenant_id ORDER BY total DESC, 1 LIMIT :limit", p);
+	}
+
+	/**
+	 * Cumulative milestone counts per ULB: a plate stays counted after it moves on, unlike the stage cards.
+	 * A plate is received once its batch is received, or once the ULB has acted on or installed it.
+	 */
+	public List<Map<String, Object>> ulbReport(Scope scope, long now) {
+		Map<String, Object> p = base(now);
+		return jdbc.queryForList(plates(scope, p)
+				+ "SELECT tenant_id AS \"tenantId\", COUNT(*) AS \"readyForPrinting\", "
+				+ "COUNT(*) FILTER (WHERE vendor_verified) AS \"vendorVerified\", "
+				+ "COUNT(*) FILTER (WHERE dispatched) AS \"dispatched\", "
+				+ "COUNT(*) FILTER (WHERE batch_received OR ulb_acted OR stage = 'INSTALLED') AS \"receivedAtUlb\", "
+				+ "COUNT(DISTINCT batch_no) FILTER (WHERE batch_received) AS \"batchesReceived\", "
+				+ "COUNT(*) FILTER (WHERE stage = 'INSTALLED' OR (ulb_acted AND NOT ulb_rejected)) AS \"verifiedAtUlb\", "
+				+ "COUNT(*) FILTER (WHERE ulb_rejected) AS \"rejectedAtUlb\", "
+				+ "COUNT(*) FILTER (WHERE stage = 'INSTALLED') AS \"installed\" "
+				+ "FROM plates WHERE stage <> 'NOT_READY' GROUP BY tenant_id ORDER BY tenant_id", p);
 	}
 
 	/** plates that carry coordinates: installed, still pending, or past their stage SLA. */

@@ -47,10 +47,10 @@ public class DdpDashboardService {
 
 	private static final Map<String, List<String>> DEFAULT_SECTIONS = new HashMap<>();
 	static {
-		DEFAULT_SECTIONS.put("VENDOR", Arrays.asList("ageing", "rejections", "batches", "trend", "printToDispatch"));
-		DEFAULT_SECTIONS.put("ULB", Arrays.asList("batches", "progress", "attention", "wards", "geo"));
+		DEFAULT_SECTIONS.put("VENDOR", Arrays.asList("ageing", "rejections", "batches", "trend", "printToDispatch", "ulbReport"));
+		DEFAULT_SECTIONS.put("ULB", Arrays.asList("batches", "progress", "attention", "wards", "geo", "ulbReport"));
 		DEFAULT_SECTIONS.put("STATE",
-				Arrays.asList("ulbProgress", "turnaround", "trend", "vendorPerformance"));
+				Arrays.asList("ulbProgress", "turnaround", "trend", "vendorPerformance", "ulbReport"));
 	}
 
 	@Autowired
@@ -147,6 +147,10 @@ public class DdpDashboardService {
 				break;
 			case "ulbProgress":
 				out.put(section, ulbProgress(repository.ulbProgress(scope, limit, now), config));
+				break;
+			case "ulbReport":
+				// every ULB in scope: a report must not be cut off by the panel limit
+				out.put(section, repository.ulbReport(scope, now));
 				break;
 			case "turnaround":
 				out.put(section, turnaround(repository.turnaround(scope, from, to), sla));
