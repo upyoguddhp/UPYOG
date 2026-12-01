@@ -137,6 +137,25 @@ public class DdpAuditRepository {
 		return toStage;
 	}
 
+	/** Must run before the plate row changes, because the batch number is copied from it. */
+	public void recordInstallation(String uuid, String action, String fromStage, String toStage, String reason,
+			String latitude, String longitude, String performedBy, String performedByName, String performedByRole,
+			long performedAt) {
+		Map<String, Object> params = new HashMap<>();
+		params.put("uuid", uuid);
+		params.put("action", action);
+		params.put("fromStage", fromStage);
+		params.put("toStage", toStage);
+		params.put("reason", reason);
+		params.put("latitude", latitude);
+		params.put("longitude", longitude);
+		params.put("performedBy", performedBy);
+		params.put("performedByName", performedByName);
+		params.put("performedByRole", performedByRole);
+		params.put("performedAt", performedAt);
+		namedParameterJdbcTemplate.update(INSERT_FOR_ACCOUNT, params);
+	}
+
 	public void recordDispatchedByBatch(String batchNo, String performedBy, long performedAt) {
 		Map<String, Object> params = new HashMap<>();
 		params.put("batchNo", batchNo);

@@ -167,7 +167,7 @@ public class DdpDashboardService {
 
 		return DdpDashboardResponse.builder()
 				.responseInfo(responseInfoFactory.createResponseInfoFromRequestInfo(requestInfo, true)).role(role)
-				.tenantId(tenantId).generatedAt(now).total(total).stages(stageCards(stageRows, total, slaHours))
+				.tenantId(tenantId).generatedAt(now).total(total).stages(stageCards(stageRows, repository.milestones(scope, now), total, slaHours))
 				.sla(sla).config(config).sections(out).build();
 	}
 
@@ -190,8 +190,8 @@ public class DdpDashboardService {
 		return Arrays.stream(csv.split(",")).map(String::trim).anyMatch(codes::contains);
 	}
 
-	private List<Map<String, Object>> stageCards(List<Map<String, Object>> rows, long total,
-			Map<String, Long> slaHours) {
+	private List<Map<String, Object>> stageCards(List<Map<String, Object>> rows, Map<String, Object> milestones,
+			long total, Map<String, Long> slaHours) {
 		Map<String, long[]> by = new HashMap<>(); // stage -> {count, overdue}
 		for (Map<String, Object> r : rows) {
 			by.put(String.valueOf(r.get("stage")), new long[] { ((Number) r.get("count")).longValue(),
@@ -222,6 +222,10 @@ public class DdpDashboardService {
 			card.put("stage", key);
 			card.put("count", count);
 			card.put("percent", total == 0 ? 0 : round1(count * 100.0 / total));
+			// count and overdue describe plates at this stage now; completed also includes those that moved on
+			long completed = milestones.get(key) == null ? 0 : ((Number) milestones.get(key)).longValue();
+			card.put("completed", completed);
+			card.put("completedPercent", total == 0 ? 0 : round1(completed * 100.0 / total));
 			card.put("overdue", slaHours.containsKey(key) || "REJECTED".equals(key) ? (Object) overdue : null);
 			cards.add(card);
 		}

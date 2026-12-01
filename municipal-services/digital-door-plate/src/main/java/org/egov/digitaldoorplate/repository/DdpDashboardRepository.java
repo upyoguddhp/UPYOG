@@ -56,6 +56,9 @@ public class DdpDashboardRepository {
 			+ "(UPPER(COALESCE(d.vendor_print_verified,'')) <> 'REJECTED' AND (COALESCE(d.ddp_print_verified,false) "
 			+ "OR UPPER(COALESCE(d.vendor_print_verified,'')) = 'VERIFIED')) AS vendor_verified, "
 			+ "COALESCE(d.ddp_dispatched,false) AS dispatched, "
+			+ "COALESCE(d.is_ready_for_printing,false) AS ready, "
+			+ "COALESCE(d.ddp_printing_done,false) AS printing_done, "
+			+ "(UPPER(COALESCE(d.vendor_print_verified,'')) = 'REJECTED') AS vendor_rejected, "
 			+ "EXISTS (SELECT 1 FROM eg_grbg_ddp_dispatch rb WHERE rb.batch_no = d.batch_no AND rb.status = 'RECEIVED') AS batch_received, "
 			+ "COALESCE(d.ulb_verified,false) AS ulb_acted, "
 			+ "(" + ULB_REJECTED + " AND NOT COALESCE(d.installation_done,false)) AS ulb_rejected, "
@@ -140,6 +143,24 @@ public class DdpDashboardRepository {
 				+ "WHERE pl.stage <> 'NOT_READY' GROUP BY pl.stage", p);
 	}
 
+	/**
+	 * Plates that have completed each lifecycle step, keyed by stage card: a plate stays counted after it moves on.
+	 * REJECTED is the exception: it counts plates still marked rejected by the vendor or the ULB.
+	 */
+	public Map<String, Object> milestones(Scope scope, long now) {
+		Map<String, Object> p = base(now);
+		return jdbc.queryForMap(plates(scope, p)
+				+ "SELECT COUNT(*) FILTER (WHERE ready) AS \"READY\", "
+				// a plate that was print verified or dispatched has necessarily been printed
+				+ "COUNT(*) FILTER (WHERE printing_done OR vendor_verified OR dispatched) AS \"PRINTED\", "
+				+ "COUNT(*) FILTER (WHERE vendor_verified) AS \"PRINT_VERIFIED\", "
+				+ "COUNT(*) FILTER (WHERE (vendor_rejected AND stage <> 'INSTALLED') OR ulb_rejected) AS \"REJECTED\", "
+				+ "COUNT(*) FILTER (WHERE dispatched) AS \"DISPATCHED\", "
+				+ "COUNT(*) FILTER (WHERE stage = 'INSTALLED' OR (ulb_acted AND NOT ulb_rejected)) AS \"RECEIVED\", "
+				+ "COUNT(*) FILTER (WHERE stage = 'INSTALLED') AS \"INSTALLED\" "
+				+ "FROM plates WHERE stage <> 'NOT_READY'", p);
+	}
+
 	/** whole days spent in READY with plate counts; days is null when no timestamp was ever recorded. */
 	public List<Map<String, Object>> readyAgeDays(Scope scope, long now) {
 		Map<String, Object> p = base(now);
@@ -183,7 +204,7 @@ public class DdpDashboardRepository {
 	public List<Map<String, Object>> ulbReport(Scope scope, long now) {
 		Map<String, Object> p = base(now);
 		return jdbc.queryForList(plates(scope, p)
-				+ "SELECT tenant_id AS \"tenantId\", COUNT(*) AS \"readyForPrinting\", "
+				+ "SELECT tenant_id AS \"tenantId\", COUNT(*) FILTER (WHERE ready) AS \"readyForPrinting\", "
 				+ "COUNT(*) FILTER (WHERE vendor_verified) AS \"vendorVerified\", "
 				+ "COUNT(*) FILTER (WHERE dispatched) AS \"dispatched\", "
 				+ "COUNT(*) FILTER (WHERE batch_received OR ulb_acted OR stage = 'INSTALLED') AS \"receivedAtUlb\", "
