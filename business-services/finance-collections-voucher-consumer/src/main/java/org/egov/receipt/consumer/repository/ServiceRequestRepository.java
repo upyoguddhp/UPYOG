@@ -85,7 +85,7 @@ public class ServiceRequestRepository {
         Object response = null;
 
         try {
-            populateWithAdminToken(uri, request, tenantId);
+            populateWithAdminToken(uri, request, tenantId, false);
             response = restTemplate.postForObject(uri.toString(), request, Map.class);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().equals(HttpStatus.UNAUTHORIZED)) {
@@ -106,7 +106,8 @@ public class ServiceRequestRepository {
     private Object retryHttpCallOnUnauthorizedAccess(StringBuilder uri, Object request, String tenantId)
             throws VoucherCustomException {
         try {
-            populateWithAdminToken(uri, request, tenantId);
+            // the token already on the request was rejected, so it has to be replaced
+            populateWithAdminToken(uri, request, tenantId, true);
             return restTemplate.postForObject(uri.toString(), request, Map.class);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().equals(HttpStatus.UNAUTHORIZED)) {
@@ -120,7 +121,7 @@ public class ServiceRequestRepository {
         return null;
     }
 
-    private void populateWithAdminToken(StringBuilder uri, Object request, String tenantId)
+    private void populateWithAdminToken(StringBuilder uri, Object request, String tenantId, boolean replaceExisting)
             throws IllegalAccessException, VoucherCustomException {
         RequestInfo requestInfo = null;
         Class<?> clazz = request.getClass();
@@ -128,7 +129,7 @@ public class ServiceRequestRepository {
         if (field != null) {
             ReflectionUtils.makeAccessible(field);
             requestInfo = (RequestInfo) field.get(request);
-            if (requestInfo.getAuthToken() == null)
+            if (replaceExisting || requestInfo.getAuthToken() == null)
                 requestInfo.setAuthToken(tokenService.generateAdminToken(tenantId));
             ReflectionUtils.setField(field, request, requestInfo);
         } else {
