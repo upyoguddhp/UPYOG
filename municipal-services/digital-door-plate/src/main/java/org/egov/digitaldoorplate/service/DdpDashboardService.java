@@ -50,11 +50,15 @@ public class DdpDashboardService {
 		DEFAULT_SECTIONS.put("VENDOR", Arrays.asList("ageing", "rejections", "batches", "trend", "printToDispatch", "ulbReport"));
 		DEFAULT_SECTIONS.put("ULB", Arrays.asList("batches", "progress", "attention", "wards", "geo", "ulbReport"));
 		DEFAULT_SECTIONS.put("STATE",
-				Arrays.asList("ulbProgress", "turnaround", "trend", "vendorPerformance", "ulbReport"));
+				Arrays.asList("ulbProgress", "turnaround", "trend", "vendorPerformance", "ulbReport",
+						"collectionStatus", "billingStatus", "attendance", "attendanceTrend"));
 	}
 
 	@Autowired
 	private DdpDashboardRepository repository;
+
+	@Autowired
+	private DdpOperationsService operationsService;
 
 	@Autowired
 	private ResponseInfoFactory responseInfoFactory;
@@ -158,6 +162,22 @@ public class DdpDashboardService {
 			case "vendorPerformance":
 				out.put(section, vendorPerformance(repository.vendorPerformance(scope, from, to), slaHours, config));
 				break;
+			case "collectionStatus":
+				requireNotVendor(role);
+				out.put(section, operationsService.collectionStatus(scope, from, to));
+				break;
+			case "billingStatus":
+				requireNotVendor(role);
+				out.put(section, operationsService.billingStatus(scope, from, to));
+				break;
+			case "attendance":
+				requireNotVendor(role);
+				out.put(section, operationsService.attendance(scope, from, to, timezone));
+				break;
+			case "attendanceTrend":
+				requireNotVendor(role);
+				out.put(section, operationsService.attendanceTrend(scope, from, to, timezone));
+				break;
 			default:
 				log.warn("Unknown DDP dashboard section requested: {}", section);
 			}
@@ -169,6 +189,13 @@ public class DdpDashboardService {
 				.responseInfo(responseInfoFactory.createResponseInfoFromRequestInfo(requestInfo, true)).role(role)
 				.tenantId(tenantId).generatedAt(now).total(total).stages(stageCards(stageRows, repository.milestones(scope, now), total, slaHours))
 				.sla(sla).config(config).sections(out).build();
+	}
+
+	/** collection, billing and attendance figures are for the department, not for print vendors. */
+	private void requireNotVendor(String role) {
+		if ("VENDOR".equals(role)) {
+			throw new CustomException("UNAUTHORIZED", "Print vendors cannot view this section.");
+		}
 	}
 
 	private String resolveRole(User user) {
