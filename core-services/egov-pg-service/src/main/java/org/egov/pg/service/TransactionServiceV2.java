@@ -596,6 +596,7 @@ public class TransactionServiceV2 {
 				.filter(Objects::nonNull).distinct().collect(Collectors.toList());
 		
 		payload.put("billIds", billIds);
+		payload.put("PaymentTxnId", transaction.getTxnId());
 		
 		if ("GB".equalsIgnoreCase(transaction.getProductInfo())) {
 			producer.push(appProperties.getGrbgUpdateDetailsTopic(), payload);
