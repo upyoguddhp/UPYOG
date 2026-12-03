@@ -359,16 +359,16 @@ public class PDFRequestGenerator {
 			amountPaid = totalPaidAmount;
 			amountDue = totalAmount.subtract(amountPaid);
 			if (totalPaidAmount.compareTo(bill.getTotalAmount()) < 0) {
-				paymentStatus = "Partially Paid";
+				paymentStatus = "PARTIALLY PAID";
 			} else {
-				paymentStatus = "Paid";
+				paymentStatus = "PAID";
 			}
 		} else if (bill.getStatus().equals(StatusEnum.PAID)) {
-			paymentStatus = "Success";
+			paymentStatus = "PAID";
 		} else if (bill.getStatus().equals(StatusEnum.PARTIALLY_PAID)) {
-			paymentStatus = "Partially Paid";
+			paymentStatus = "PARTIALLY PAID";
 		} else {
-			paymentStatus = "Pending";
+			paymentStatus = "PENDING";
 		}
 		
 		if (Boolean.TRUE.equals(ptTaxCalculatorTracker.getIsPaymentProcessing())) {
