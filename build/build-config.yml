@@ -896,4 +896,3 @@ config:
       - work-dir: .
         image-name: hp-udd-vite
         dockerfile: Dockerfile
-
