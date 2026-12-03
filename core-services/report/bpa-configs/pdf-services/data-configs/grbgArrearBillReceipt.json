@@ -176,6 +176,12 @@
 						"value": {
 								"path": "$.fatherOrHusbandName"
 						}
+					},
+					{
+						"variable": "paymentTxnId",
+						"value": {
+							"path": "$.paymentTxnId"
+						}
 					}
 				]
 			}

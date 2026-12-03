@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import org.egov.garbageservice.contract.bill.Bill;
 import org.egov.garbageservice.contract.bill.BillAccountDetail;
@@ -90,6 +91,7 @@ public class PDFRequestGenerator {
 		grbgObj.put("paymentDates", new ArrayList<>());
 		grbgObj.put("paymentTxnModes", new ArrayList<>());
 		grbgObj.put("paymentStatuses", new ArrayList<>());
+		grbgObj.put("paymentTxnIds", new ArrayList<>());
 		grbgObj.put("grbgTaxPlusArrear", new ArrayList<>());
 
 		int count = 1;
@@ -154,11 +156,15 @@ public class PDFRequestGenerator {
 			}
 			
 			String paymentTxnMode = "";
+			String paymentTxnId = "";
 
 			if (tracker != null && tracker.getAdditionaldetail() != null) {
 				JsonNode trackerAdditionalDetail = objectMapper.valueToTree(tracker.getAdditionaldetail());
 				if (trackerAdditionalDetail != null && trackerAdditionalDetail.hasNonNull("paymentTxnMode")) {
 					paymentTxnMode = trackerAdditionalDetail.get("paymentTxnMode").asText();
+				}
+				if (trackerAdditionalDetail != null && trackerAdditionalDetail.hasNonNull("paymentTxnId")) {
+					paymentTxnId = trackerAdditionalDetail.get("paymentTxnId").asText();
 				}
 			}
 
@@ -170,6 +176,7 @@ public class PDFRequestGenerator {
 			}
 
 			grbgObj.get("paymentTxnModes").add(paymentTxnMode);
+			grbgObj.get("paymentTxnIds").add(paymentTxnId);
 			grbgObj.get("paymentDates").add(paymentDate);
 			String paymentStatus;
 
@@ -220,6 +227,7 @@ public class PDFRequestGenerator {
 		List<String> allPaymentStatuses = grbgObj.get("paymentStatuses");
 		List<String> allGrbgTaxPlusArrear = grbgObj.get("grbgTaxPlusArrear");
 		List<String> allPaymentTxnModes = grbgObj.get("paymentTxnModes");
+		List<String> allPaymentTxnIds = grbgObj.get("paymentTxnIds");
 
 		gbDetailsTableRow.put("allSerialNo", allSerialNo);
 		gbDetailsTableRow.put("allGrbgAccounts", allGrbgAccounts);
@@ -234,6 +242,7 @@ public class PDFRequestGenerator {
 		gbDetailsTableRow.put("allPaymentStatuses", allPaymentStatuses);
 		gbDetailsTableRow.put("allGrbgTaxPlusArrear", allGrbgTaxPlusArrear);
 		gbDetailsTableRow.put("allPaymentTxnModes", allPaymentTxnModes);
+		gbDetailsTableRow.put("allPaymentTxnIds", allPaymentTxnIds);
 		
 		BigDecimal totalTax = allGrbgTaxPlusArrear.stream().map(BigDecimal::new).reduce(BigDecimal.ZERO,
 				BigDecimal::add);
@@ -345,6 +354,11 @@ public class PDFRequestGenerator {
 		tableRowMap.put("TABLE_ROW", tableRows);
 
 		dataObject.putAll(tableRowMap);
+
+		String paymentTxnId = allPaymentTxnIds.stream().filter(id -> id != null && !id.trim().isEmpty()).distinct()
+				.collect(Collectors.joining(", "));
+
+		grbg.put("paymentTxnId", paymentTxnId.isEmpty() ? " " : paymentTxnId);
 
 		grbg.put("billGeneratedDate", Instant.ofEpochMilli(bill.get(0).getBillDate()).atZone(ZoneId.systemDefault())
 				.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
