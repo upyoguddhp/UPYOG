@@ -209,7 +209,13 @@
             "value": {
               "path": "$.paymentTxnModes"
             }
-          }
+          },
+		  {
+		  	"variable": "paymentTxnId",
+		  	"value": {
+		  		"path": "$.paymentTxnId"
+		  	}
+		  }
         ]
       },
       {

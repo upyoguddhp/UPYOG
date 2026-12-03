@@ -46,7 +46,7 @@ public class GrbgPaymentProcessingConsumer {
 	        transactionDate = (String) additionalDetails.get("transactionDate");
 	    }
 	    if (request.getBillIds() != null && !request.getBillIds().isEmpty()) {
-		trackerRepository.updatePaymentDetailsInTracker(request.getPaymentMode(), transactionDate, request.getBillIds());
+		trackerRepository.updatePaymentDetailsInTracker(request.getPaymentMode(), transactionDate, request.getBillIds(),request.getPaymentTxnId());
 	    }
 	}
 }

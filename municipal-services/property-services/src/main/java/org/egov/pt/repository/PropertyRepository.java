@@ -845,12 +845,12 @@ public List<String> getAllUsageCategory(long epochStart, long epochEnd, String w
 			return jdbcTemplate.update(query, preparedStmtList.toArray());
 		}
 		
-		public int updatePaymentDetailsInTracker(String paymentMode, String transactionDate, List<String> billIds) {
+		public int updatePaymentDetailsInTracker(String paymentMode, String transactionDate, List<String> billIds, String paymentTxnId) {
 			if (billIds == null || billIds.isEmpty()) {
 				return 0;
 			}
 			List<Object> preparedStmtList = new ArrayList<>();
-			String query = queryBuilder.getUpdatePaymentDetailsQuery(preparedStmtList, billIds, paymentMode, transactionDate);
+			String query = queryBuilder.getUpdatePaymentDetailsQuery(preparedStmtList, billIds, paymentMode, transactionDate, paymentTxnId);
 			return jdbcTemplate.update(query, preparedStmtList.toArray());
 		}
 	}

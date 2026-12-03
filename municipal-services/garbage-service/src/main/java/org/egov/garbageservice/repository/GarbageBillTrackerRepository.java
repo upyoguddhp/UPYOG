@@ -95,13 +95,18 @@ public class GarbageBillTrackerRepository {
 	        "SET additionaldetail = " +
 	        "    jsonb_set( " +
 	        "        jsonb_set( " +
-	        "            COALESCE(additionaldetail, '{}'::jsonb), " +
-	        "            '{paymentTxnMode}', " +
-	        "            to_jsonb(CAST(:paymentTxnMode AS text)), " +
+	        "            jsonb_set( " +
+	        "                COALESCE(additionaldetail, '{}'::jsonb), " +
+	        "                '{paymentTxnMode}', " +
+	        "                to_jsonb(CAST(:paymentTxnMode AS text)), " +
+	        "                true " +
+	        "            ), " +
+	        "            '{paymentTxnDate}', " +
+	        "            to_jsonb(CAST(:paymentTxnDate AS text)), " +
 	        "            true " +
 	        "        ), " +
-	        "        '{paymentTxnDate}', " +
-	        "        to_jsonb(CAST(:paymentTxnDate AS text)), " +
+	        "        '{paymentTxnId}', " +
+	        "        to_jsonb(CAST(:paymentTxnId AS text)), " +
 	        "        true " +
 	        "    ) " +
 	        "WHERE bill_id IN (:billIds)";
@@ -313,11 +318,12 @@ public class GarbageBillTrackerRepository {
 		namedParameterJdbcTemplate.update(query, params);
 	}
 	
-	public void updatePaymentDetailsInTracker(String paymentMode, String transactionDate, List<String> billIds) {
+	public void updatePaymentDetailsInTracker(String paymentMode, String transactionDate, List<String> billIds, String paymentTxnId) {
 		String query = UPDATE_TRACKER_PAYMENT_DETAILS;
 		Map<String, Object> params = new HashMap<>();
 		params.put("paymentTxnMode", paymentMode);
 		params.put("paymentTxnDate", transactionDate);
+		params.put("paymentTxnId", paymentTxnId);
 		params.put("billIds", billIds);
 		namedParameterJdbcTemplate.update(query, params);
 	}

@@ -180,6 +180,12 @@
 					{
 						"variable": "advancePaid",
 						"value": { "path": "$.advancePaid" }
+					},
+					{
+						"variable": "paymentTxnId",
+						"value": {
+							"path": "$.paymentTxnId"
+						}
 					}
 				]
 			}

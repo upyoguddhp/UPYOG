@@ -396,11 +396,15 @@ public class PDFRequestGenerator {
 				.toLocalDateTime().plusDays(30).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
 		ptbr.put("advancePaid", advancePaid.toString());
 		List<String> paymentTxnModes = new ArrayList<>();
+		String paymentTxnId = "";
 
 		if (additionalDetailsNode != null && additionalDetailsNode.isArray()) {
 		    for (JsonNode node : additionalDetailsNode) {
 		        if (node.hasNonNull("paymentTxnMode")) {
 		            paymentTxnModes.add(node.get("paymentTxnMode").asText());
+		        }
+		        if (node.hasNonNull("paymentTxnId")) {
+		            paymentTxnId = node.get("paymentTxnId").asText();
 		        }
 		    }
 		}
@@ -415,6 +419,7 @@ public class PDFRequestGenerator {
 		
 		ptbr.put("paymentTxnModes", String.join(", ", paymentTxnModes));
 		ptbr.put("paymentDate", paymentDate);
+		ptbr.put("paymentTxnId", paymentTxnId);
 		dataObject.putAll(tableRowMap);
 		dataObject.put("ptbr", ptbr);
 		

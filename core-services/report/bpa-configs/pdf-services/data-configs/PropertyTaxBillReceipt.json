@@ -205,6 +205,12 @@
 						}
 					},
 					{
+						"variable": "paymentTxnId",
+						"value": {
+							"path": "$.paymentTxnId"
+						}
+					},
+					{
 						"variable": "mobileNumber",
 						"value": {
 						"path": "$.mobileNumber"

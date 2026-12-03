@@ -17,6 +17,9 @@ public class PaymentDetailUpdateRequest {
 
 	@JsonProperty("PaymentMode")
 	private String paymentMode;
+	
+	@JsonProperty("PaymentTxnId")
+	private String paymentTxnId;
 
 	 private List<String> billIds;
 }

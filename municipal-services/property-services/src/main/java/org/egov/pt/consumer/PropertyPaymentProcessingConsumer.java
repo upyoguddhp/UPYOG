@@ -46,7 +46,7 @@ public class PropertyPaymentProcessingConsumer {
 			transactionDate = (String) additionalDetails.get("transactionDate");
 		}
 		if (request.getBillIds() != null && !request.getBillIds().isEmpty()) {
-			propertyRepository.updatePaymentDetailsInTracker(request.getPaymentMode(), transactionDate,request.getBillIds());
+			propertyRepository.updatePaymentDetailsInTracker(request.getPaymentMode(), transactionDate,request.getBillIds(), request.getPaymentTxnId());
 		}
 	}
 }
