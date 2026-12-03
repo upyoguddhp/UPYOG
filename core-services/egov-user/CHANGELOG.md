@@ -1,6 +1,12 @@
 # Changelog
 All notable changes to this module will be documented in this file.
 
+## Security fixes (ported from upyog/UPYOG PR #2664)
+
+- Fixed SQL injection in fuzzy name search; `name` is now a bound parameter.
+- User search `sort` now accepts only allowed columns with `asc`/`desc`. Sensitive columns (password, PAN,
+  Aadhaar, signature, photo) cannot be used for sorting. Invalid values are ignored and results sort by name.
+
 ## 1.3.0 - 2023-02-06
 
 - Transition from 1.3.0-beta version to 1.3.0 version
