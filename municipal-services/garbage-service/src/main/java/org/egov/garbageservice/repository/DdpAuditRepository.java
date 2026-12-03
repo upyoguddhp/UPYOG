@@ -27,10 +27,17 @@ public class DdpAuditRepository {
 	/** Derives the single lifecycle stage of an eg_grbg_account_ddp row aliased {@code d}. */
 	public static final String STAGE_SQL = "CASE "
 			+ "WHEN COALESCE(d.installation_done,false) THEN 'INSTALLED' "
+			// a ULB rejection also sets ulb_verified, so it has to be tested before RECEIVED
+			+ "WHEN UPPER(COALESCE(d.ulb_verification_status,'')) = 'REJECTED' THEN "
+			+ "CASE WHEN d.ulb_rejection_action = 'REVALIDATE' THEN 'REJECTED_REVALIDATE' ELSE 'REJECTED_REPRINT' END "
 			+ "WHEN COALESCE(d.ulb_verified,false) THEN 'RECEIVED' "
 			+ "WHEN COALESCE(d.ddp_dispatched,false) THEN 'DISPATCHED' "
-			+ "WHEN UPPER(COALESCE(d.vendor_print_verified,'')) = 'REJECTED' THEN "
-			+ "CASE WHEN d.ddp_rejection_action = 'REVALIDATE' THEN 'REJECTED_REVALIDATE' ELSE 'REJECTED_REPRINT' END "
+			// vendor_print_verified stays REJECTED (and ddp_print_verified true) until the vendor verifies again
+			+ "WHEN UPPER(COALESCE(d.vendor_print_verified,'')) = 'REJECTED' THEN CASE "
+			+ "WHEN COALESCE(d.ddp_printing_done,false) THEN 'PRINTED' "
+			+ "WHEN d.ddp_rejection_action = 'REVALIDATE' THEN "
+			+ "CASE WHEN COALESCE(d.is_ready_for_printing,false) THEN 'READY' ELSE 'REJECTED_REVALIDATE' END "
+			+ "ELSE 'REJECTED_REPRINT' END "
 			+ "WHEN COALESCE(d.ddp_print_verified,false) THEN 'PRINT_VERIFIED' "
 			+ "WHEN COALESCE(d.ddp_printing_done,false) THEN 'PRINTED' "
 			+ "WHEN COALESCE(d.is_ready_for_printing,false) THEN 'READY' "
@@ -85,17 +92,24 @@ public class DdpAuditRepository {
 		if (Boolean.TRUE.equals(request.getDdpPrintingDone())) {
 			stage = insert(request, userUuid, now, "PRINTED", stage, "PRINTED", null);
 		}
-		if (Boolean.TRUE.equals(request.getDdpPrintVerified())
-				|| "VERIFIED".equalsIgnoreCase(request.getVendorPrintVerified())) {
+		// the service sets ddpPrintVerified=true for rejections too, so the outcome decides
+		if ("VERIFIED".equalsIgnoreCase(request.getVendorPrintVerified())
+				|| (request.getVendorPrintVerified() == null && Boolean.TRUE.equals(request.getDdpPrintVerified()))) {
 			stage = insert(request, userUuid, now, "PRINT_VERIFIED", stage, "PRINT_VERIFIED", null);
 		}
 		if (Boolean.TRUE.equals(request.getDdpDispatched())) {
 			stage = insert(request, userUuid, now, "DISPATCHED", stage, "DISPATCHED", null);
 		}
-		if (Boolean.TRUE.equals(request.getUlbVerified())) {
+		// likewise ulbVerified is set for every verifier call, including rejections and installation only calls
+		if ("REJECTED".equalsIgnoreCase(request.getUlbVerificationStatus())) {
+			boolean revalidate = "REVALIDATE".equals(request.getUlbRejectionAction());
+			stage = insert(request, userUuid, now, revalidate ? "ULB_REJECTED_REVALIDATE" : "ULB_REJECTED_REPRINT",
+					stage, revalidate ? "REJECTED_REVALIDATE" : "REJECTED_REPRINT", request.getUlbRejectionReason());
+		} else if (Boolean.TRUE.equals(request.getUlbVerified()) && !"RECEIVED".equals(stage)
+				&& !"INSTALLED".equals(stage)) {
 			stage = insert(request, userUuid, now, "ULB_VERIFIED", stage, "RECEIVED", null);
 		}
-		if (Boolean.TRUE.equals(request.getInstallationDone())) {
+		if (Boolean.TRUE.equals(request.getInstallationDone()) && !"INSTALLED".equals(previousStage)) {
 			insert(request, userUuid, now, "INSTALLED", stage, "INSTALLED", null);
 		}
 	}
@@ -121,6 +135,25 @@ public class DdpAuditRepository {
 		params.put("performedAt", now);
 		namedParameterJdbcTemplate.update(INSERT_FOR_ACCOUNT, params);
 		return toStage;
+	}
+
+	/** Must run before the plate row changes, because the batch number is copied from it. */
+	public void recordInstallation(String uuid, String action, String fromStage, String toStage, String reason,
+			String latitude, String longitude, String performedBy, String performedByName, String performedByRole,
+			long performedAt) {
+		Map<String, Object> params = new HashMap<>();
+		params.put("uuid", uuid);
+		params.put("action", action);
+		params.put("fromStage", fromStage);
+		params.put("toStage", toStage);
+		params.put("reason", reason);
+		params.put("latitude", latitude);
+		params.put("longitude", longitude);
+		params.put("performedBy", performedBy);
+		params.put("performedByName", performedByName);
+		params.put("performedByRole", performedByRole);
+		params.put("performedAt", performedAt);
+		namedParameterJdbcTemplate.update(INSERT_FOR_ACCOUNT, params);
 	}
 
 	public void recordDispatchedByBatch(String batchNo, String performedBy, long performedAt) {

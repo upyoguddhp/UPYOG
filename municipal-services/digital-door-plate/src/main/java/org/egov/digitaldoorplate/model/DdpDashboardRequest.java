@@ -28,6 +28,11 @@ public class DdpDashboardRequest {
 
 	private String ward;
 
+	private String batchNo;
+
+	/** uuid of a print vendor user */
+	private String vendor;
+
 	/** epoch millis, inclusive; used by trend/turnaround/vendor sections */
 	private Long fromDate;
 
