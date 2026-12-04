@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import org.egov.garbageservice.contract.bill.Bill;
 import org.egov.garbageservice.contract.bill.BillAccountDetail;
@@ -88,7 +89,9 @@ public class PDFRequestGenerator {
 		grbgObj.put("arrears", new ArrayList<>());
 		grbgObj.put("interest", new ArrayList<>());
 		grbgObj.put("paymentDates", new ArrayList<>());
+		grbgObj.put("paymentTxnModes", new ArrayList<>());
 		grbgObj.put("paymentStatuses", new ArrayList<>());
+		grbgObj.put("paymentTxnIds", new ArrayList<>());
 		grbgObj.put("grbgTaxPlusArrear", new ArrayList<>());
 
 		int count = 1;
@@ -151,7 +154,29 @@ public class PDFRequestGenerator {
 			            .toLocalDateTime()
 			            .format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
 			}
+			
+			String paymentTxnMode = "";
+			String paymentTxnId = "";
 
+			if (tracker != null && tracker.getAdditionaldetail() != null) {
+				JsonNode trackerAdditionalDetail = objectMapper.valueToTree(tracker.getAdditionaldetail());
+				if (trackerAdditionalDetail != null && trackerAdditionalDetail.hasNonNull("paymentTxnMode")) {
+					paymentTxnMode = trackerAdditionalDetail.get("paymentTxnMode").asText();
+				}
+				if (trackerAdditionalDetail != null && trackerAdditionalDetail.hasNonNull("paymentTxnId")) {
+					paymentTxnId = trackerAdditionalDetail.get("paymentTxnId").asText();
+				}
+			}
+
+			if ("OFFLINE_NEFT".equals(paymentTxnMode) || "OFFLINE_RTGS".equals(paymentTxnMode)) {
+				JsonNode trackerAdditionalDetail = objectMapper.valueToTree(tracker.getAdditionaldetail());
+				if (trackerAdditionalDetail != null && trackerAdditionalDetail.hasNonNull("paymentTxnDate")) {
+					paymentDate = trackerAdditionalDetail.get("paymentTxnDate").asText();
+				}
+			}
+
+			grbgObj.get("paymentTxnModes").add(paymentTxnMode);
+			grbgObj.get("paymentTxnIds").add(paymentTxnId);
 			grbgObj.get("paymentDates").add(paymentDate);
 			String paymentStatus;
 
@@ -201,6 +226,8 @@ public class PDFRequestGenerator {
 		List<String> allPaymentDates = grbgObj.get("paymentDates");
 		List<String> allPaymentStatuses = grbgObj.get("paymentStatuses");
 		List<String> allGrbgTaxPlusArrear = grbgObj.get("grbgTaxPlusArrear");
+		List<String> allPaymentTxnModes = grbgObj.get("paymentTxnModes");
+		List<String> allPaymentTxnIds = grbgObj.get("paymentTxnIds");
 
 		gbDetailsTableRow.put("allSerialNo", allSerialNo);
 		gbDetailsTableRow.put("allGrbgAccounts", allGrbgAccounts);
@@ -214,6 +241,8 @@ public class PDFRequestGenerator {
 		gbDetailsTableRow.put("allPaymentDates", allPaymentDates);
 		gbDetailsTableRow.put("allPaymentStatuses", allPaymentStatuses);
 		gbDetailsTableRow.put("allGrbgTaxPlusArrear", allGrbgTaxPlusArrear);
+		gbDetailsTableRow.put("allPaymentTxnModes", allPaymentTxnModes);
+		gbDetailsTableRow.put("allPaymentTxnIds", allPaymentTxnIds);
 		
 		BigDecimal totalTax = allGrbgTaxPlusArrear.stream().map(BigDecimal::new).reduce(BigDecimal.ZERO,
 				BigDecimal::add);
@@ -326,6 +355,11 @@ public class PDFRequestGenerator {
 
 		dataObject.putAll(tableRowMap);
 
+		String paymentTxnId = allPaymentTxnIds.stream().filter(id -> id != null && !id.trim().isEmpty()).distinct()
+				.collect(Collectors.joining(", "));
+
+		grbg.put("paymentTxnId", paymentTxnId.isEmpty() ? " " : paymentTxnId);
+
 		grbg.put("billGeneratedDate", Instant.ofEpochMilli(bill.get(0).getBillDate()).atZone(ZoneId.systemDefault())
 				.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
 		grbg.put("date", Instant.ofEpochMilli(grbgBillTracker.get(0).getAuditDetails().getCreatedDate())
@@ -389,6 +423,11 @@ public class PDFRequestGenerator {
 		grbg.put("finYear", startYear + "-" + (startYear + 1));
 		grbg.put("district", "district");
 		grbg.put("wardNumber", grbgAccount.getAddresses().get(0).getWardName());
+		JsonNode addressAdditionalDetail = grbgAccount.getAddresses().get(0).getAdditionalDetail();
+		grbg.put("wardNo", addressAdditionalDetail != null && addressAdditionalDetail.has("wardNo")
+						&& !addressAdditionalDetail.get("wardNo").isNull()
+								? addressAdditionalDetail.get("wardNo").asInt()
+								: null);
 		grbg.put("unitCategory", escapeHtml(grbgAccount.getGrbgCollectionUnits().get(0).getCategory()));
 		grbg.put("address",
 				grbgAccount.getAddresses().get(0).getAddress1().concat(", ")
