@@ -40,6 +40,26 @@ public class CommunityHallBookingQueryBuilder {
 	private final String paginationWrapper = "SELECT * FROM " + "(SELECT *, DENSE_RANK() OVER (ORDER BY application_date DESC) offset_ FROM " + "({})"
 			+ " result) result_offset " + "WHERE offset_ > ? AND offset_ <= ?";
 
+	/** other bookings of the hall that were approved and whose slots are still held (cancel and reject free them) */
+	public static final String APPROVED_SLOTS_OF_HALL_QUERY = "SELECT ecbd.booking_no AS \"bookingNo\", ecsd.booking_date AS \"bookingDate\", "
+			+ "ecsd.booking_to_date AS \"bookingToDate\" FROM eg_chb_booking_detail ecbd "
+			+ "JOIN eg_chb_slot_detail ecsd ON ecsd.booking_id = ecbd.booking_id "
+			+ "WHERE ecbd.tenant_id = ? AND ecbd.community_hall_code = ? AND ecsd.hall_code = ? "
+			+ "AND ecbd.booking_id <> ? AND UPPER(ecbd.applicationstatus) = 'APPROVED' AND ecsd.status = 'BOOKED'";
+
+	/** slots that block the hall for others: booked, or held while waiting for payment */
+	public static final String ACTIVE_SLOTS_OF_HALL_QUERY = "SELECT ecbd.booking_no AS \"bookingNo\", ecsd.booking_date AS \"bookingDate\", "
+			+ "ecsd.booking_to_date AS \"bookingToDate\" FROM eg_chb_booking_detail ecbd "
+			+ "JOIN eg_chb_slot_detail ecsd ON ecsd.booking_id = ecbd.booking_id "
+			+ "WHERE ecbd.tenant_id = ? AND ecbd.community_hall_code = ? AND ecsd.hall_code = ? "
+			+ "AND ecbd.booking_id <> ? AND ecsd.status IN ('BOOKED', 'PENDING_FOR_PAYMENT') "
+			+ "AND UPPER(COALESCE(ecbd.applicationstatus, '')) NOT IN ('REJECTED', 'CANCELLED')";
+
+	/** one statement, so either every day is claimed or none is; the primary key rejects a day another booking holds */
+	public static final String LOCK_APPROVED_DATES_QUERY = "INSERT INTO eg_chb_approved_slot_lock "
+			+ "(tenant_id, community_hall_code, hall_code, booking_date, booking_no, created_time) "
+			+ "SELECT ?, ?, ?, d, ?, ? FROM unnest(string_to_array(?, ',')::date[]) AS d";
+
 	private static final String COMMUNITY_HALL_SLOTS_AVAIALABILITY_QUERY = " SELECT  ecbd.tenant_id, ecbd.community_hall_code, ecsd.capacity, ecsd.hall_code, ecsd.status,ecsd.booking_date,ecsd.booking_to_date \n"
 			+ "	FROM eg_chb_booking_detail ecbd, eg_chb_slot_detail ecsd\n"
 			+ "where ecbd.booking_id = ecsd.booking_id and ecbd.tenant_id= ? and ecbd.community_hall_code = ?\n"
