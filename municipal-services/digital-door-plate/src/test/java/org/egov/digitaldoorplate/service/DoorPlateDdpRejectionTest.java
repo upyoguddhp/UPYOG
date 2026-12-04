@@ -39,8 +39,8 @@ class DoorPlateDdpRejectionTest {
         saved.put("isReadyForPrinting", true);
         saved.put("ddpPrintingDone", false);
         when(garbage.updateDdpWorkflowFields(eq(request.getRequestInfo()), eq("hp.Shimla"),
-                eq("account"), eq("REJECTED"), isNull(), isNull(), isNull(), isNull(),
-                isNull(), isNull(), isNull(), eq("Bad print"), eq("REPRINT"))).thenReturn(saved);
+                eq("account"), eq("DDP_PRINT_VENDOR"), eq("REJECTED"), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), eq("Bad print"), eq("REPRINT"), isNull(), isNull(), isNull())).thenReturn(saved);
         DoorPlateDdpWorkflowResponse response = service.updateDdpWorkflow(request);
         assertEquals("REPRINT", response.getDdpRejectionAction());
         assertEquals(Integer.valueOf(4), response.getReprintCount());
@@ -52,6 +52,8 @@ class DoorPlateDdpRejectionTest {
     private DoorPlateDdpWorkflowRequest request(String action) {
         User user = new User();
         user.setUuid("user");
+        org.egov.common.contract.request.Role vendor = org.egov.common.contract.request.Role.builder().code("DDP_PRINT_VENDOR").tenantId("hp").build();
+        user.setRoles(java.util.Collections.singletonList(vendor));
         RequestInfo info = new RequestInfo();
         info.setUserInfo(user);
         return DoorPlateDdpWorkflowRequest.builder().requestInfo(info).tenantId("hp.Shimla")

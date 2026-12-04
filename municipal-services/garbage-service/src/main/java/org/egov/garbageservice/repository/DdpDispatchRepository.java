@@ -33,6 +33,7 @@ public class DdpDispatchRepository {
 
 	private static final String SELECT_PLATE_LOOKUP_BY_UUID = "SELECT acc.uuid as garbage_account_uuid, "
 			+ "acc.garbage_id as garbage_id, acc.tenant_id as tenant_id, acc.name as owner_name, "
+			+ "acc.system_property_id as system_property_id, "
 			+ "COALESCE(acc.property_id, acc.system_property_id) as property_id, addr.ulb_name as ulb, addr.ward_name as ward, "
 			+ "ddp.batch_no as existing_batch_no, COALESCE(ddp.ddp_dispatched, false) as ddp_dispatched "
 			+ "FROM eg_grbg_account acc "
@@ -47,11 +48,12 @@ public class DdpDispatchRepository {
 			+ "RETURNING last_seq";
 
 	private static final String INSERT_BATCH = "INSERT INTO eg_grbg_ddp_dispatch "
-			+ "(uuid, batch_no, ulb, ward, status, createdby, modifiedby, createdtime, modifiedtime) "
-			+ "VALUES (:uuid, :batchNo, :ulb, :ward, :status, :createdBy, :lastModifiedBy, :createdTime, :lastModifiedTime)";
+			+ "(uuid, batch_no, ulb, ward, district, status, createdby, modifiedby, createdtime, modifiedtime) "
+			+ "VALUES (:uuid, :batchNo, :ulb, :ward, :district, :status, :createdBy, :lastModifiedBy, :createdTime, :lastModifiedTime)";
 
-	private static final String SELECT_BATCH_BY_BATCH_NO = "SELECT uuid, batch_no, ulb, ward, dispatch_date, "
-			+ "received_by, ulb_receiving_date, status, createdby, modifiedby, createdtime, modifiedtime "
+	private static final String SELECT_BATCH_BY_BATCH_NO = "SELECT uuid, batch_no, ulb, ward, district, dispatch_date, "
+			+ "received_by, ulb_receiving_date, received_count, receiving_remarks, status, createdby, modifiedby, "
+			+ "createdtime, modifiedtime "
 			+ "FROM eg_grbg_ddp_dispatch WHERE batch_no = ?";
 
 	private static final String ASSIGN_PLATE_TO_BATCH = "UPDATE eg_grbg_account_ddp SET batch_no = ? "
@@ -81,6 +83,7 @@ public class DdpDispatchRepository {
 
 	private static final String RECEIVE_BATCH = "UPDATE eg_grbg_ddp_dispatch SET status = :status, "
 			+ "received_by = :receivedBy, ulb_receiving_date = :ulbReceivingDate, "
+			+ "received_count = :receivedCount, receiving_remarks = :receivingRemarks, "
 			+ "modifiedby = :modifiedBy, modifiedtime = :modifiedTime "
 			+ "WHERE batch_no = :batchNo AND status = :currentStatus";
 
@@ -95,6 +98,7 @@ public class DdpDispatchRepository {
 				(rs, rowNum) -> DispatchPlateLookup.builder().garbageAccountUuid(rs.getString("garbage_account_uuid"))
 						.garbageId(rs.getLong("garbage_id")).tenantId(rs.getString("tenant_id"))
 						.ownerName(rs.getString("owner_name")).propertyId(rs.getString("property_id"))
+						.systemPropertyId(rs.getString("system_property_id"))
 						.ulb(rs.getString("ulb")).ward(rs.getString("ward"))
 						.existingBatchNo(rs.getString("existing_batch_no"))
 						.ddpDispatched(rs.getBoolean("ddp_dispatched")).build(),
@@ -118,6 +122,7 @@ public class DdpDispatchRepository {
 		params.put("batchNo", batch.getBatchNo());
 		params.put("ulb", batch.getUlb());
 		params.put("ward", batch.getWard());
+		params.put("district", batch.getDistrict());
 		params.put("status", batch.getStatus());
 		params.put("createdBy", batch.getAuditDetails().getCreatedBy());
 		params.put("lastModifiedBy", batch.getAuditDetails().getLastModifiedBy());
@@ -189,13 +194,16 @@ public class DdpDispatchRepository {
 	 * confirmation).
 	 */
 	public int receiveBatch(String batchNo, String currentStatus, String newStatus, String receivedBy,
-			long ulbReceivingDate, String modifiedBy, long modifiedTime) {
+			long ulbReceivingDate, Integer receivedCount, String receivingRemarks, String modifiedBy,
+			long modifiedTime) {
 		Map<String, Object> params = new HashMap<>();
 		params.put("batchNo", batchNo);
 		params.put("currentStatus", currentStatus);
 		params.put("status", newStatus);
 		params.put("receivedBy", receivedBy);
 		params.put("ulbReceivingDate", ulbReceivingDate);
+		params.put("receivedCount", receivedCount);
+		params.put("receivingRemarks", receivingRemarks);
 		params.put("modifiedBy", modifiedBy);
 		params.put("modifiedTime", modifiedTime);
 
@@ -204,8 +212,9 @@ public class DdpDispatchRepository {
 
 	public List<DdpDispatch> searchBatches(SearchCriteriaDdpDispatch criteria) {
 		List<Object> preparedStatementValues = new ArrayList<>();
-		StringBuilder query = new StringBuilder("SELECT uuid, batch_no, ulb, ward, dispatch_date, received_by, "
-				+ "ulb_receiving_date, status, createdby, modifiedby, createdtime, modifiedtime "
+		StringBuilder query = new StringBuilder("SELECT uuid, batch_no, ulb, ward, district, dispatch_date, received_by, "
+				+ "ulb_receiving_date, received_count, receiving_remarks, status, createdby, modifiedby, createdtime, "
+				+ "modifiedtime "
 				+ "FROM eg_grbg_ddp_dispatch WHERE 1=1 ");
 
 		appendWhereClause(query, criteria, preparedStatementValues);
@@ -274,9 +283,11 @@ public class DdpDispatchRepository {
 				.lastModifiedTime((Long) rs.getObject("modifiedtime")).build();
 
 		return DdpDispatch.builder().uuid(rs.getString("uuid")).batchNo(rs.getString("batch_no"))
-				.ulb(rs.getString("ulb")).ward(rs.getString("ward"))
+				.ulb(rs.getString("ulb")).ward(rs.getString("ward")).district(rs.getString("district"))
 				.dispatchDate((Long) rs.getObject("dispatch_date")).receivedBy(rs.getString("received_by"))
-				.ulbReceivingDate((Long) rs.getObject("ulb_receiving_date")).status(rs.getString("status"))
+				.ulbReceivingDate((Long) rs.getObject("ulb_receiving_date"))
+				.receivedCount((Integer) rs.getObject("received_count"))
+				.receivingRemarks(rs.getString("receiving_remarks")).status(rs.getString("status"))
 				.auditDetails(auditDetails).build();
 	}
 }

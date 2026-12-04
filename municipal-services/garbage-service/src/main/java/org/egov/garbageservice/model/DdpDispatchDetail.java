@@ -27,11 +27,17 @@ public class DdpDispatchDetail {
 
 	private String ward;
 
+	private String district;
+
 	private Long dispatchDate;
 
 	private String receivedBy;
 
 	private Long ulbReceivingDate;
+
+	private Integer receivedCount;
+
+	private String receivingRemarks;
 
 	private String status;
 
