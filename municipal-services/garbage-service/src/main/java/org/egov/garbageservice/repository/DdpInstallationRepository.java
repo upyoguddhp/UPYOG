@@ -52,7 +52,7 @@ public class DdpInstallationRepository {
 			+ "AND NOT COALESCE(d.installation_done, false)";
 
 	private static final String PENDING_COLUMNS = "SELECT acc.uuid AS uuid, CAST(acc.garbage_id AS VARCHAR) AS garbage_id, "
-			+ "app.application_no AS application_no, acc.name AS owner_name, "
+			+ "COALESCE(acc.property_id, acc.system_property_id) AS property_id, app.application_no AS application_no, acc.name AS owner_name, "
 			+ "CONCAT_WS(', ', NULLIF(ad.address1, ''), NULLIF(ad.address2, '')) AS address, ad.ward_name AS ward, "
 			+ "d.batch_no, d.installation_status, d.installation_date, d.installation_rejection_reason, "
 			+ "d.installation_rejection_action";

@@ -185,6 +185,42 @@ public class CommunityHallBookingRepositoryImpl implements CommunityHallBookingR
 	}
 	
 	@Override
+	public List<java.util.Map<String, Object>> getApprovedSlotsOfHall(String tenantId, String communityHallCode,
+			String hallCode, String excludeBookingId) {
+		return jdbcTemplate.queryForList(queryBuilder.APPROVED_SLOTS_OF_HALL_QUERY, tenantId, communityHallCode,
+				hallCode, excludeBookingId);
+	}
+
+	@Override
+	public List<java.util.Map<String, Object>> getActiveSlotsOfHall(String tenantId, String communityHallCode,
+			String hallCode, String excludeBookingId) {
+		return jdbcTemplate.queryForList(CommunityHallBookingQueryBuilder.ACTIVE_SLOTS_OF_HALL_QUERY, tenantId,
+				communityHallCode, hallCode, excludeBookingId);
+	}
+
+	@Override
+	public void lockApprovedDates(String tenantId, String communityHallCode, String hallCode, String bookingNo,
+			java.util.Collection<java.time.LocalDate> days) {
+		String csv = days.stream().map(java.time.LocalDate::toString).collect(java.util.stream.Collectors.joining(","));
+		jdbcTemplate.update(CommunityHallBookingQueryBuilder.LOCK_APPROVED_DATES_QUERY, tenantId, communityHallCode,
+				hallCode, bookingNo, System.currentTimeMillis(), csv);
+	}
+
+	@Override
+	public void releaseApprovedDates(String bookingNo) {
+		jdbcTemplate.update("DELETE FROM eg_chb_approved_slot_lock WHERE booking_no = ?", bookingNo);
+	}
+
+	@Override
+	public String getApprovedDateHolder(String tenantId, String communityHallCode, String hallCode,
+			java.time.LocalDate day) {
+		List<String> holders = jdbcTemplate.queryForList("SELECT booking_no FROM eg_chb_approved_slot_lock "
+				+ "WHERE tenant_id = ? AND community_hall_code = ? AND hall_code = ? AND booking_date = ?",
+				String.class, tenantId, communityHallCode, hallCode, java.sql.Date.valueOf(day));
+		return holders.isEmpty() ? null : holders.get(0);
+	}
+
+	@Override
 	public String getApproverName(String UlbName) {
 		StringBuilder query = queryBuilder.getApproverNameQuery(UlbName);
 		List<Object> paramsList = new ArrayList<>();

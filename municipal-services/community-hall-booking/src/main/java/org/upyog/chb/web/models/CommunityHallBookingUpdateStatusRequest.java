@@ -26,7 +26,10 @@ public class CommunityHallBookingUpdateStatusRequest {
 	@JsonProperty("RequestInfo")
     private RequestInfo requestInfo;
 	
-	private String bookingNo;	
+	private String bookingNo;
+
+	/** Optional. When given, the booking must belong to this ULB. */
+	private String tenantId;
 
  	private ProcessInstance workflow;
 
