@@ -65,15 +65,7 @@ const DocTable = ({ activeId, title, subtitle, icon, searchLabel, type, transfor
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const { data, loading, offline, reload } = useDocs(type, transform, bundled);
-  const [openError, setOpenError] = useState("");
-  const openDms = async (objectId) => {
-    setOpenError("");
-    try {
-      await viewDocument({ documentId: 20, objectId });
-    } catch (e) {
-      setOpenError(tt("SITE_DOC_OPEN_ERROR", "This document could not be opened right now. Please try again in a moment."));
-    }
-  };
+  const openDms = (objectId) => viewDocument({ documentId: 20, objectId });
   useEffect(() => setPage(1), [q]);
   const term = q.trim().toLowerCase();
   const all = useMemo(() => (data ? toRows(data, tt) : []), [data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,7 +87,6 @@ const DocTable = ({ activeId, title, subtitle, icon, searchLabel, type, transfor
           <PgSearch value={q} onChange={setQ} placeholder={searchLabel} count={loading ? undefined : rows.length} />
         </div>
         {offline && <OfflineNote tt={tt} onRetry={reload} />}
-        {openError && <p className="PgNote" role="alert">{openError}</p>}
         {loading ? (
           <PgSkeleton />
         ) : rows.length === 0 ? (

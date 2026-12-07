@@ -11,7 +11,6 @@ export const ROUTES = {
   notifications: `${BASE}/notification-order`,
   acts: `${BASE}/acts-rules`,
   byelaws: `${BASE}/byelaws`,
-  actsRules: "/rdf-monitoring/notifications/search-acts-rules-tree", // POST { type: "Acts" | "Rules" }
   userManual: `${BASE}/user-manual`,
   sop: `${BASE}/sop-manual`,
   rti: `${BASE}/rti-documents`,
@@ -28,11 +27,12 @@ export const ROUTES = {
 /** PDFs of Acts / ByeLaws are served by the existing portal */
 export const DOCUMENT_BASE = "https://citizenseva.hp.gov.in/hp-udd";
 
-/** Quick pay flows live on the existing portal until they are migrated */
-export const QUICK_PAY_URL = (type) => `https://citizenseva.hp.gov.in/hp-udd/bill-payment/quick-bill-payment/${type}`;
+/** Pay on this site (never another environment): sign in, then the dues screen */
+export const QUICK_PAY_URL = () => `${BASE}/login?from=${encodeURIComponent(`${BASE}/hppay/dues`)}`;
 
 /** Document services (served through the gateway: rdf-monitoring and hpud-dms-service) */
 export const API = {
+  actsRules: "/rdf-monitoring/notifications/search-acts-rules-tree", // POST { type: "Acts" | "Rules" }
   notifications: "/rdf-monitoring/notifications/search-notification", // POST { notification_type }
   userManual: "/rdf-monitoring/notifications/search-user-manual", // POST {}
   fetchDocument: "/hpud-dms-service/dms/fetchServicebyDocID", // POST { serviceName, objectId, documentId, documentType }

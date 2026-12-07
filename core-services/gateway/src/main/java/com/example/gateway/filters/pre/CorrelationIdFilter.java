@@ -53,10 +53,12 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
         String contentType = exchange.getRequest().getHeaders().getFirst(HttpHeaders.CONTENT_TYPE);
         String endPointPath = exchange.getRequest().getPath().value();
 
-        if(endPointPath.contains("/filestore")){
+        // File uploads cannot be re-written as a form map (415 UnsupportedMediaType), so they pass through untouched.
+        // /filestore always did; every other multipart endpoint (for example /hpud-dms-service/dms/uploadAttachments) needs the same.
+        if(endPointPath.contains("/filestore") || (contentType != null && contentType.contains("multipart/form-data"))){
             return chain.filter(exchange);
         }
-        else if (contentType != null && (contentType.contains("multipart/form-data") || contentType.contains("application/x-www-form-urlencoded"))) {
+        else if (contentType != null && contentType.contains("application/x-www-form-urlencoded")) {
             return modifyRequestBodyFilter.apply(new ModifyRequestBodyGatewayFilterFactory.Config()
                     .setRewriteFunction(MultiValueMap.class, MultiValueMap.class, correlationIdFormDataFilterHelper))
                     .filter(exchange, chain);

@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "../../Home/Landing/Icons";
+import ReactDOM from "react-dom";
+import SevaLoader from "../../../../components/SevaLoader";
 
 /** Search field used above document lists / FAQ. */
 export const FilterBar = ({ value, onChange, placeholder, count, label }) => (
@@ -14,13 +16,7 @@ export const FilterBar = ({ value, onChange, placeholder, count, label }) => (
 );
 
 /** Page-level states for data driven lists. */
-export const Skeleton = ({ rows = 4 }) => (
-  <div className="SiteSkeleton" aria-busy="true" aria-label="Loading">
-    {Array.from({ length: rows }).map((_, i) => (
-      <div key={i} className="SiteSkeleton__row"><i /><i /><i /></div>
-    ))}
-  </div>
-);
+export const Skeleton = () => <SevaLoader />;
 
 export const EmptyState = ({ icon = "doc", title, text, action }) => (
   <div className="SiteEmpty">
@@ -298,9 +294,31 @@ export const PgPagination = ({ page, pageSize, total, onPage, onPageSize, sizes 
   );
 };
 
-/** Primary / ghost download action (button when it needs a fetch, link when it is a URL). */
+/** Primary / ghost download action (button when it needs a fetch, link when it is a URL).
+ *  While onClick's promise is pending the button is disabled and shows a spinner; a rejection shows a message. */
 export const PgAction = ({ onClick, href, label, ghost, icon = "download" }) => {
-  const cls = `PgAction${ghost ? " PgAction--ghost" : ""}`;
+  const { t } = useTranslation();
+  const tt = (key, fallback) => (t(key) === key ? fallback : t(key));
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(true);
+  const pending = useRef(false);
+  useEffect(() => () => (mounted.current = false), []);
+  const cls = `PgAction${ghost ? " PgAction--ghost" : ""}${busy ? " is-busy" : ""}`;
+  const run = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await onClick();
+    } catch (e) {
+      if (mounted.current) setFailed(true);
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
   const body = (
     <React.Fragment>
       <Icon name={icon} size={18} /> <span>{label}</span>
@@ -309,7 +327,11 @@ export const PgAction = ({ onClick, href, label, ghost, icon = "download" }) => 
   return href ? (
     <a className={cls} href={href} target="_blank" rel="noopener noreferrer">{body}</a>
   ) : (
-    <button type="button" className={cls} onClick={onClick}>{body}</button>
+    <span className="PgActionBox">
+      <button type="button" className={cls} onClick={run} disabled={busy} aria-busy={busy}>{body}</button>
+      {busy ? ReactDOM.createPortal(<SevaLoader fullScreen message={tt("SITE_DOWNLOADING", "Downloading…")} />, document.body) : null}
+      {failed ? <small className="PgActionBox__error" role="alert">{tt("SITE_DOC_OPEN_ERROR", "This document could not be opened right now. Please try again in a moment.")}</small> : null}
+    </span>
   );
 };
 
@@ -339,13 +361,7 @@ export const PgEmpty = ({ icon = "doc", title, text, children }) => (
   </div>
 );
 
-export const PgSkeleton = ({ rows = 4 }) => (
-  <div className="PgSkeleton" aria-busy="true" aria-label="Loading">
-    {Array.from({ length: rows }).map((_, i) => (
-      <div key={i} className="PgSkeleton__row"><i /><span><i /><i /></span></div>
-    ))}
-  </div>
-);
+export const PgSkeleton = () => <SevaLoader />;
 
 /** Closing strip with a heading and one or two actions. */
 export const PgCta = ({ title, text, children }) => (

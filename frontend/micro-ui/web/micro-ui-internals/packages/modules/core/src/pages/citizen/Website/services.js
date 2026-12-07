@@ -46,5 +46,13 @@ export const viewDocument = async ({ documentId, objectId, serviceName = "WEBSIT
   });
   if (!res.ok) throw new Error("Failed to fetch document");
   const blob = await res.blob();
-  window.open(window.URL.createObjectURL(blob), "_blank", "noopener");
+  const named = /filename="?([^";]+)/i.exec(res.headers.get("content-disposition") || "");
+  const ext = (blob.type.split("/")[1] || "pdf").split(/[+;]/)[0];
+  const link = document.createElement("a");
+  link.href = window.URL.createObjectURL(blob);
+  link.download = named ? named[1] : `document.${ext}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => window.URL.revokeObjectURL(link.href), 60000);
 };

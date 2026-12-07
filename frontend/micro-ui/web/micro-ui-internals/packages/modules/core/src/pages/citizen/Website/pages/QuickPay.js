@@ -23,12 +23,12 @@ const QuickPay = () => {
     <SiteShell
       activeId="qp-property"
       title={tt("SITE_NAV_QUICK_PAY", "Quick Pay")}
-      subtitle={tt("SITE_QP_SUB", "Pay municipal bills in a few steps, without logging in.")}
+      subtitle={tt("SITE_QP_SUB", "Sign in and pay your municipal bills in a few steps.")}
       icon={<Icon name="pay" size={30} />}
     >
       <div className="PgPage">
         <Reveal className="PgBlock" aria-labelledby="qp-h">
-          <PgHead id="qp-h" eyebrow={tt("SITE_QP_EYEBROW", "No login needed")} title={tt("SITE_QP_HEAD", "What would you like to pay?")} />
+          <PgHead id="qp-h" eyebrow={tt("SITE_QP_EYEBROW", "Online payment")} title={tt("SITE_QP_HEAD", "What would you like to pay?")} />
           <ul className="PgPay">
             {options.map((o, i) => (
               <li key={o.id} style={{ "--i": i }}>

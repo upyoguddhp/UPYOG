@@ -28,7 +28,7 @@ export const serviceDocumentStore = {
 
 /** Documents of a service with the attachment (if any) DMS holds for objectId — the latest version of each. */
 export const fetchServiceDocumentList = async (serviceName, objectId = "", userId) => {
-  const res = await fetch(`${dmsBase()}/dms/fetchServiceDocMapping`, {
+  const res = await fetch(`${dmsBase()}/dms/fetchServiceDocMapping?tenantId=${Digit.ULBService.getStateId()}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ RequestInfo: { apiId: "Rainmaker", authToken: (Digit.UserService.getUser() || {}).access_token }, serviceName, objectId, userId }),
@@ -80,7 +80,7 @@ export const uploadServiceDocuments = async ({ serviceName, objectId, list, desc
     form.append("serviceType", serviceName);
     form.append("documentType", info.type === "EMPLOYEE" ? "EMP" : "CITIZ");
     try {
-      const res = await fetch(`${dmsBase()}/dms/uploadAttachments`, { method: "POST", headers: { Authorization: `Bearer ${(Digit.UserService.getUser() || {}).access_token}` }, body: form });
+      const res = await fetch(`${dmsBase()}/dms/uploadAttachments?tenantId=${Digit.ULBService.getStateId()}`, { method: "POST", headers: { Authorization: `Bearer ${(Digit.UserService.getUser() || {}).access_token}` }, body: form });
       const data = await res.json().catch(() => ({}));
       if (res.ok && (!data.status || data.status === "SUCCESS")) file.__sent = true;
       else failed.push(data.msg ? `${d.documentName} (${data.msg})` : d.documentName);
@@ -90,10 +90,10 @@ export const uploadServiceDocuments = async ({ serviceName, objectId, list, desc
   }
   // documents the citizen uploaded for an earlier application (and did not replace now) join this one
   try {
-    await fetch(`${dmsBase()}/dms/attachEarlierDocuments`, {
+    await fetch(`${dmsBase()}/dms/attachEarlierDocuments?tenantId=${Digit.ULBService.getStateId()}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ serviceName, objectId, userId: info.id }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${(Digit.UserService.getUser() || {}).access_token}` },
+      body: JSON.stringify({ RequestInfo: { apiId: "Rainmaker", authToken: (Digit.UserService.getUser() || {}).access_token }, serviceName, objectId, userId: info.id }),
     });
   } catch (e) {
     /* nothing earlier to attach, or DMS unreachable: the licence then carries only what was uploaded now */
@@ -147,7 +147,7 @@ const ServiceDocuments = ({ serviceName, objectId = "", labels = {}, errors = {}
     if (file) return setViewing({ source: file, name: file.name });
     setFetching(d.id);
     try {
-      const res = await fetch(`${dmsBase()}/dms/downloadFile`, {
+      const res = await fetch(`${dmsBase()}/dms/downloadFile?tenantId=${Digit.ULBService.getStateId()}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${(Digit.UserService.getUser() || {}).access_token}` },
         body: JSON.stringify({ RequestInfo: { apiId: "Rainmaker" }, id: d.attachment.url }),
