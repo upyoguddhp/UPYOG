@@ -418,6 +418,7 @@ public class BillServicev2 {
 					bill.setDemandId(tracker.getDemandId());
 					bill.setIsPaymentProcessing(tracker.getIsPaymentProcessing());
 					if (tracker.getIsPaymentProcessing() == true) {
+						bill.setReceiptStatus(bill.getStatus());
 						bill.setStatus(BillV2.BillStatus.ACTIVE);
 						Object chequeTxnAmountObj = tracker.getAdditionaldetail().get("chequeTxnAmount");
 						BigDecimal chequeTxnAmount = chequeTxnAmountObj != null
@@ -434,6 +435,7 @@ public class BillServicev2 {
 					bill.setDemandId(tracker.getDemandId());
 					bill.setIsPaymentProcessing(tracker.getIsPaymentProcessing());
 					if (tracker.getIsPaymentProcessing() == true) {
+						bill.setReceiptStatus(bill.getStatus());
 						bill.setStatus(BillV2.BillStatus.ACTIVE);
 						JsonNode additionalDetails = tracker.getAdditionalDetails();
 						JsonNode chequeTxnAmountNode = additionalDetails != null && additionalDetails.isArray()

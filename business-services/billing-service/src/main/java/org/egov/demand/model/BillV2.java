@@ -63,6 +63,9 @@ public class BillV2 {
 	
 	@JsonProperty("processingAmount")
 	private BigDecimal processingAmount;
+	
+	@JsonProperty("receiptStatus")
+	private BillStatus receiptStatus;
 
 	@JsonProperty("businessService")
 	@Size(max = 256)
