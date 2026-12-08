@@ -189,7 +189,10 @@ public class PDFRequestGenerator {
 		List<String> floorNos = new ArrayList<>();
 		BigDecimal plinthAreaTotal = BigDecimal.ZERO;
 
-		JsonNode additionalDetailsNode = ptTaxCalculatorTracker.getAdditionalDetails(); // This is a JsonNode (array)
+		JsonNode additionalDetailsNode = ptTaxCalculatorTracker.getAdditionalDetails();
+		if (additionalDetailsNode == null) {
+			additionalDetailsNode = objectMapper.createArrayNode();
+		}
 		
 		for (Unit unit : property.getUnits()) {
 			JsonNode matchedNode = StreamSupport.stream(additionalDetailsNode.spliterator(), false)
@@ -398,7 +401,7 @@ public class PDFRequestGenerator {
 		List<String> paymentTxnModes = new ArrayList<>();
 		String paymentTxnId = "";
 
-		if (additionalDetailsNode != null && additionalDetailsNode.isArray()) {
+		if (additionalDetailsNode.isArray()) {
 		    for (JsonNode node : additionalDetailsNode) {
 		        if (node.hasNonNull("paymentTxnMode")) {
 		            paymentTxnModes.add(node.get("paymentTxnMode").asText());
