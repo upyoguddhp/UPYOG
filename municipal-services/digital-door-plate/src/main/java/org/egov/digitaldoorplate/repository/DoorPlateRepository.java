@@ -97,10 +97,18 @@ public class DoorPlateRepository {
 	 * {@code d.*} filters mirror the lifecycle semantics in
 	 * {@code DdpDashboardRepository#STAGE_SQL}: vendor_print_verified counts
 	 * exclude rows currently stuck in a vendor rejection (ddp_print_verified
-	 * stays true after a rejection, until the vendor re-verifies), and
-	 * ulb_verification_rejected excludes plates that have since been
-	 * installed. Joined to eg_grbg_account so counts can be scoped by ULB
-	 * (tenant_id).
+	 * stays true after a rejection, until the vendor re-verifies). Joined to
+	 * eg_grbg_account so counts can be scoped by ULB (tenant_id).
+	 * <p>
+	 * ulb_verified is true whenever the ULB has acted on the plate at all
+	 * (approval or rejection; see GarbageAccountService#updateDdpWorkflowFields),
+	 * whereas ulb_verification_status is only ever set to 'VERIFIED' when the
+	 * caller explicitly passes it - it is rarely 'REJECTED' in practice,
+	 * because a rejection with action REPRINT/REVALIDATE at the installation
+	 * step (DdpInstallationRepository#RESTART_PRINT_CYCLE) wipes it back to
+	 * NULL instead. So installation_pending and ulb_verification_rejected key
+	 * off ulb_verified (the column that's actually always populated), not
+	 * ulb_verification_status, to avoid undercounting.
 	 */
 	private static final String DDP_STATUS_COUNT_QUERY = "SELECT "
 			+ "COUNT(*) FILTER (WHERE d.is_ready_for_printing = true) AS is_ready_for_printing, "
@@ -112,10 +120,10 @@ public class DoorPlateRepository {
 			+ "COUNT(*) FILTER (WHERE d.ddp_dispatched = true) AS ddp_dispatched, "
 			+ "COUNT(*) FILTER (WHERE d.ulb_verified = true) AS ulb_verified, "
 			+ "COUNT(*) FILTER (WHERE UPPER(d.ulb_verification_status) = 'VERIFIED') AS ulb_verification_verified, "
-			+ "COUNT(*) FILTER (WHERE UPPER(COALESCE(d.ulb_verification_status,'')) = 'REJECTED' "
+			+ "COUNT(*) FILTER (WHERE COALESCE(d.ulb_verified, false) AND UPPER(COALESCE(d.ulb_verification_status,'')) <> 'VERIFIED' "
 			+ "AND NOT COALESCE(d.installation_done,false)) AS ulb_verification_rejected, "
 			+ "COUNT(*) FILTER (WHERE d.installation_done = true) AS installation_done, "
-			+ "COUNT(*) FILTER (WHERE COALESCE(d.ddp_dispatched, false) AND UPPER(COALESCE(d.ulb_verification_status, '')) = 'VERIFIED' "
+			+ "COUNT(*) FILTER (WHERE COALESCE(d.ddp_dispatched, false) AND COALESCE(d.ulb_verified, false) "
 			+ "AND NOT COALESCE(d.installation_done, false)) AS installation_pending, "
 			+ "COUNT(*) FILTER (WHERE UPPER(d.installation_status) = 'REJECTED') AS installation_rejected "
 			+ "FROM public.eg_grbg_account_ddp d JOIN public.eg_grbg_account acc ON acc.uuid = d.garbage_account_uuid";
@@ -162,7 +170,7 @@ public class DoorPlateRepository {
 								.isReadyForPrinting(rs.getLong("is_ready_for_printing"))
 								.ddpPrintVerified(rs.getLong("ddp_print_verified"))
 								.vendorPrintVerified(rs.getLong("vendor_print_verified"))
-								.vendorPrintVerifiedRejected(rs.getLong("vendor_print_verified_rejected"))
+								.vendorPrintRejected(rs.getLong("vendor_print_verified_rejected"))
 								.ddpDispatched(rs.getLong("ddp_dispatched"))
 								.ulbVerified(rs.getLong("ulb_verified"))
 								.ulbVerificationVerified(rs.getLong("ulb_verification_verified"))

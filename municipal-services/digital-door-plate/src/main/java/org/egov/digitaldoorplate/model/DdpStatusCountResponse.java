@@ -33,7 +33,7 @@ public class DdpStatusCountResponse {
 	private Long vendorPrintVerified;
 
 	/** vendor_print_verified = 'REJECTED' */
-	private Long vendorPrintVerifiedRejected;
+	private Long vendorPrintRejected;
 
 	/** ddp_dispatched = true */
 	private Long ddpDispatched;
@@ -44,13 +44,13 @@ public class DdpStatusCountResponse {
 	/** ulb_verification_status = 'VERIFIED' */
 	private Long ulbVerificationVerified;
 
-	/** ulb_verification_status = 'REJECTED', excluding plates that have since been installed */
+	/** ulb_verified = true but not currently VERIFIED (so blocked/rejected at the ULB end), excluding plates that have since been installed */
 	private Long ulbVerificationRejected;
 
 	/** installation_done = true */
 	private Long installationDone;
 
-	/** dispatched and ULB verified, not installed yet (includes plates whose installation was rejected) */
+	/** dispatched and acted on by the ULB (ulb_verified), not installed yet (includes plates whose installation was rejected) */
 	private Long installationPending;
 
 	/** installation_status = 'REJECTED' (the plate may since have been reprinted) */
