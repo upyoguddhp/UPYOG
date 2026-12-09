@@ -64,10 +64,13 @@ public class DdpDispatchRepository {
 	 * here - only the raw ids needed to enrich via property-services are
 	 * selected (same lookup GarbageAccountService's DDP printing search
 	 * uses); see DdpDispatchService#buildScannedPlateInfos.
+	 * ulb_verification_status reflects whether the ULB has verified or
+	 * rejected the plate since dispatch; PENDING when it has not acted yet.
 	 */
 	private static final String SELECT_SCANNED_PLATES_BY_BATCH_NO = "SELECT acc.tenant_id as tenant_id, "
 			+ "acc.system_property_id as system_property_id, "
-			+ "COALESCE(acc.system_property_id, acc.system_property_id) as property_id "
+			+ "COALESCE(acc.system_property_id, acc.system_property_id) as property_id, "
+			+ "COALESCE(UPPER(ddp.ulb_verification_status), 'PENDING') as ulb_verification_status "
 			+ "FROM eg_grbg_account_ddp ddp "
 			+ "JOIN eg_grbg_account acc ON acc.uuid = ddp.garbage_account_uuid "
 			+ "WHERE ddp.batch_no = ?";
@@ -147,7 +150,8 @@ public class DdpDispatchRepository {
 		return jdbcTemplate.query(SELECT_SCANNED_PLATES_BY_BATCH_NO,
 				(rs, rowNum) -> ScannedPlateRaw.builder().tenantId(rs.getString("tenant_id"))
 						.systemPropertyId(rs.getString("system_property_id"))
-						.propertyId(rs.getString("property_id")).build(),
+						.propertyId(rs.getString("property_id"))
+						.ulbVerificationStatus(rs.getString("ulb_verification_status")).build(),
 				batchNo);
 	}
 

@@ -29,11 +29,23 @@ public class DdpStatusCountResponse {
 	/** ddp_print_verified = true */
 	private Long ddpPrintVerified;
 
-	/** ddp_dispatched = true */
-	private Long ddpDispatched;
+	/** vendor considers the plate print-verified: ddp_print_verified = true (or vendor_print_verified = 'VERIFIED'), excluding plates currently stuck in a vendor rejection */
+	private Long vendorPrintVerified;
 
 	/** vendor_print_verified = 'REJECTED' */
 	private Long vendorPrintVerifiedRejected;
+
+	/** ddp_dispatched = true */
+	private Long ddpDispatched;
+
+	/** ulb_verified = true */
+	private Long ulbVerified;
+
+	/** ulb_verification_status = 'VERIFIED' */
+	private Long ulbVerificationVerified;
+
+	/** ulb_verification_status = 'REJECTED', excluding plates that have since been installed */
+	private Long ulbVerificationRejected;
 
 	/** installation_done = true */
 	private Long installationDone;

@@ -27,4 +27,11 @@ public class ScannedPlateInfo {
 
 	@JsonProperty("propertyID")
 	private String propertyId;
+
+	/**
+	 * ULB-side outcome of the plate after dispatch: VERIFIED, REJECTED, or
+	 * PENDING when the ULB has not acted on it yet.
+	 */
+	@JsonProperty("ulbVerificationStatus")
+	private String ulbVerificationStatus;
 }
