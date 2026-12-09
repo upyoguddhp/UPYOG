@@ -103,7 +103,7 @@ public class Scheduler {
 		log.info("deletePgrNotification CRON JOB Ends");
 	}
 
-	@Scheduled(cron = "${cron.job.default.pg.transfer.amount}", zone = "IST")
+
 	public void transferAmount() {
 		log.info("transferAmount CRON JOB Starts");
 		RequestInfo requestInfo = requestInfoUtils.getSystemRequestInfo();

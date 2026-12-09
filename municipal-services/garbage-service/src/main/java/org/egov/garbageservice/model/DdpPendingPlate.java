@@ -17,6 +17,9 @@ public class DdpPendingPlate {
 
 	private String garbageId;
 
+	/** property the garbage account is mapped to */
+	private String propertyId;
+
 	private String applicationNo;
 
 	private String ownerName;
