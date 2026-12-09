@@ -55,10 +55,17 @@ public class DdpInstallationRepository {
 			+ "WHERE acc.tenant_id = :tenantId AND COALESCE(acc.is_active, true) "
 			+ "AND COALESCE(d.ddp_dispatched, false) AND UPPER(COALESCE(d.ulb_verification_status, '')) = 'VERIFIED'";
 
+	/**
+	 * owner_name, address and ward are not selected here - eg_grbg_account.name
+	 * and eg_grbg_address are not necessarily the property's; all three are
+	 * enriched from property-services by system_property_id in
+	 * DdpInstallationService#enrichFromProperty. ad/eg_grbg_address stays
+	 * joined only to drive the ward filter/search below, which must run in
+	 * SQL against the paginated set, before any property-services call.
+	 */
 	private static final String PENDING_COLUMNS = "SELECT acc.uuid AS uuid, CAST(acc.garbage_id AS VARCHAR) AS garbage_id, "
 			+ "COALESCE(acc.property_id, acc.system_property_id) AS property_id, acc.system_property_id AS system_property_id, "
-			+ "app.application_no AS application_no, acc.name AS owner_name, "
-			+ "CONCAT_WS(', ', NULLIF(ad.address1, ''), NULLIF(ad.address2, '')) AS address, ad.ward_name AS ward, "
+			+ "app.application_no AS application_no, "
 			+ "d.batch_no, COALESCE(UPPER(d.installation_status), 'PENDING') AS installation_status, "
 			+ "d.installation_date, d.installation_rejection_reason, d.installation_rejection_action";
 

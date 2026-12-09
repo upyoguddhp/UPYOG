@@ -1,6 +1,7 @@
 package org.egov.garbageservice.service;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,19 +16,27 @@ import org.egov.garbageservice.model.DdpInstallationSearchRequest;
 import org.egov.garbageservice.model.DdpInstallationSearchResponse;
 import org.egov.garbageservice.model.DdpInstallationUpdateRequest;
 import org.egov.garbageservice.model.DdpInstallationUpdateResponse;
+import org.egov.garbageservice.model.DdpPendingPlate;
+import org.egov.garbageservice.model.PtAddress;
+import org.egov.garbageservice.model.PtOwnerInfo;
+import org.egov.garbageservice.model.PtProperty;
+import org.egov.garbageservice.model.PtPropertyResponse;
 import org.egov.garbageservice.repository.DdpAuditRepository;
 import org.egov.garbageservice.repository.DdpInstallationRepository;
 import org.egov.garbageservice.repository.GarbageAccountRepository;
 import org.egov.garbageservice.util.GrbgConstants;
 import org.egov.garbageservice.util.ResponseInfoFactory;
+import org.egov.garbageservice.util.RestCallRepository;
 import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
@@ -59,21 +68,134 @@ public class DdpInstallationService {
 	@Autowired
 	private ResponseInfoFactory responseInfoFactory;
 
+	@Autowired
+	private RestCallRepository restCallRepository;
+
+	@Autowired
+	private GrbgConstants grbgConstants;
+
+	@Autowired
+	private ObjectMapper objectMapper;
+
 	public DdpInstallationSearchResponse searchPending(DdpInstallationSearchRequest request) {
 		if (null == request) {
 			throw new CustomException("INVALID_REQUEST", "Request body is mandatory.");
 		}
 		requireOfficial(request.getRequestInfo(), request.getTenantId());
+		// clamp first: the property-services enrichment below must only ever run over
+		// this already-paginated page, never the full pending set for the ULB.
 		int limit = null == request.getLimit() || request.getLimit() < 1 ? DEFAULT_LIMIT
 				: Math.min(request.getLimit(), MAX_LIMIT);
 		int offset = null == request.getOffset() ? 0 : Math.max(request.getOffset(), 0);
+		List<DdpPendingPlate> plates = installationRepository.findPending(request.getTenantId(), request.getWard(),
+				request.getSearchText(), limit, offset);
+		enrichFromProperty(plates, request.getRequestInfo(), request.getTenantId());
 		return DdpInstallationSearchResponse.builder()
 				.responseInfo(responseInfoFactory.createResponseInfoFromRequestInfo(request.getRequestInfo(), true))
-				.plates(installationRepository.findPending(request.getTenantId(), request.getWard(),
-						request.getSearchText(), limit, offset))
+				.plates(plates)
 				.totalCount(installationRepository.countPending(request.getTenantId(), request.getWard(),
 						request.getSearchText()))
 				.build();
+	}
+
+	/**
+	 * ownerName, address and ward come from property-services, looked up by
+	 * systemPropertyId for just this page of plates (limit is already
+	 * clamped before this runs) - same mechanism DdpDispatchService's
+	 * scanned-plate list (owner) and GarbageAccountService's DDP printing
+	 * search (address/ward) use, kept separate here so this feature doesn't
+	 * depend on those classes. No fallback to the garbage account's own
+	 * name/address/ward.
+	 */
+	private void enrichFromProperty(List<DdpPendingPlate> plates, RequestInfo requestInfo, String tenantId) {
+		List<String> systemPropertyIds = plates.stream().map(DdpPendingPlate::getSystemPropertyId)
+				.filter(StringUtils::hasText).distinct().collect(Collectors.toList());
+		Map<String, PtProperty> propertyBySystemPropertyId = fetchPropertiesBySystemPropertyId(requestInfo, tenantId,
+				systemPropertyIds);
+		plates.forEach(plate -> {
+			PtProperty property = StringUtils.hasText(plate.getSystemPropertyId())
+					? propertyBySystemPropertyId.get(plate.getSystemPropertyId())
+					: null;
+			PtOwnerInfo owner = null == property ? null : findPrimaryOwner(property.getOwners());
+			plate.setOwnerName(null == owner ? null : owner.getPropertyOwnerName());
+			PtAddress address = null == property ? null : property.getAddress();
+			plate.setAddress(toPropertyAddress(address));
+			plate.setWard(toWard(address));
+		});
+	}
+
+	private PtOwnerInfo findPrimaryOwner(List<PtOwnerInfo> owners) {
+		if (CollectionUtils.isEmpty(owners)) {
+			return null;
+		}
+		return owners.stream().filter(owner -> Boolean.TRUE.equals(owner.getIsPrimaryOwner())).findFirst()
+				.orElse(owners.get(0));
+	}
+
+	/**
+	 * Reads the display address from eg_pt_address's additionalDetails -&gt;
+	 * propertyAddress key (populated by property-services itself), rather
+	 * than reconstructing one from doorNo/street/city - same convention as
+	 * {@code GarbageAccountService.toPropertyAddress}.
+	 */
+	private String toPropertyAddress(PtAddress address) {
+		if (null == address || null == address.getAdditionalDetails()) {
+			return null;
+		}
+		JsonNode propertyAddress = address.getAdditionalDetails().path("propertyAddress");
+		return propertyAddress.isMissingNode() || propertyAddress.isNull() ? null : propertyAddress.asText();
+	}
+
+	/** Reads the display ward from the same additionalDetails -&gt; wardNumber key DdpDispatchService's scanned-plate list uses. */
+	private String toWard(PtAddress address) {
+		if (null == address || null == address.getAdditionalDetails()) {
+			return null;
+		}
+		return address.getAdditionalDetails().path("wardNumber").asText(null);
+	}
+
+	/**
+	 * Batch-fetches property-services Property records for the given
+	 * systemPropertyIds (50 per call, matching property-services' own search
+	 * convention), keyed by propertyId for lookup - same mechanism as
+	 * {@code DdpDispatchService.fetchPropertiesBySystemPropertyId}, kept
+	 * separate here so this feature doesn't depend on that class.
+	 */
+	private Map<String, PtProperty> fetchPropertiesBySystemPropertyId(RequestInfo requestInfo, String tenantId,
+			List<String> systemPropertyIds) {
+		if (CollectionUtils.isEmpty(systemPropertyIds) || !StringUtils.hasText(tenantId)) {
+			return Collections.emptyMap();
+		}
+
+		Map<String, PtProperty> propertyMap = new HashMap<>();
+		int batchSize = 50;
+
+		for (int i = 0; i < systemPropertyIds.size(); i += batchSize) {
+			List<String> batch = systemPropertyIds.subList(i, Math.min(i + batchSize, systemPropertyIds.size()));
+
+			StringBuilder uri = new StringBuilder(grbgConstants.getPropertyServiceHostUrl())
+					.append(grbgConstants.getPropertySearchEndpoint()).append("?tenantId=").append(tenantId)
+					.append("&propertyIds=").append(String.join(",", batch));
+
+			Map<String, Object> requestBody = new HashMap<>();
+			requestBody.put("RequestInfo", requestInfo);
+
+			Object response = restCallRepository.fetchResult(uri, requestBody);
+			if (null == response) {
+				continue;
+			}
+
+			PtPropertyResponse propertyResponse = objectMapper.convertValue(response, PtPropertyResponse.class);
+			if (null != propertyResponse && !CollectionUtils.isEmpty(propertyResponse.getProperties())) {
+				propertyResponse.getProperties().forEach(property -> {
+					if (StringUtils.hasText(property.getPropertyId())) {
+						propertyMap.put(property.getPropertyId(), property);
+					}
+				});
+			}
+		}
+
+		return propertyMap;
 	}
 
 	@Transactional
