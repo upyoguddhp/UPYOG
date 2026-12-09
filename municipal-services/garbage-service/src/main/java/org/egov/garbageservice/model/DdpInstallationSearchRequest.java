@@ -8,7 +8,11 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Plates of one ULB that are waiting to be installed. */
+/**
+ * Verified, dispatched plates of one ULB - pending installation as well as
+ * already installed/rejected ones, so an installer can see a plate's status
+ * after acting on it instead of it disappearing from the list.
+ */
 @Data
 @Builder
 @NoArgsConstructor
