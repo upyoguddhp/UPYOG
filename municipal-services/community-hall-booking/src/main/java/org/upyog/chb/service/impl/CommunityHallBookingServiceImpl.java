@@ -172,6 +172,7 @@ public class CommunityHallBookingServiceImpl implements CommunityHallBookingServ
 
 		// 1. Validate request master data to confirm it has only valid data in records
 		hallBookingValidator.validateCreate(communityHallsBookingRequest, mdmsData);
+		validateNoActiveBookingOnSameDates(communityHallsBookingRequest.getHallsBookingApplication());
 
 		// 2. Add fields that has custom logic like booking no, ids using UUID
 		enrichmentService.enrichCreateBookingRequest(communityHallsBookingRequest);
@@ -668,29 +669,204 @@ public class CommunityHallBookingServiceImpl implements CommunityHallBookingServ
 	@Override
 	public CommunityHallBookingDetail updateStatus(
 			@Valid CommunityHallBookingUpdateStatusRequest communityHallBookingUpdateStatusRequest) {
-		// TODO Auto-generated method stub
 		String bookingNo = communityHallBookingUpdateStatusRequest.getBookingNo();
 		log.info("Updating booking for booking no : " + bookingNo);
-		if (bookingNo == null) {
-			return null;
+		if (StringUtils.isBlank(bookingNo)) {
+			throw new CustomException("INVALID_BOOKING_CODE", "Booking no is mandatory to update the booking status.");
+		}
+		if (communityHallBookingUpdateStatusRequest.getWorkflow() == null
+				|| StringUtils.isBlank(communityHallBookingUpdateStatusRequest.getWorkflow().getAction())) {
+			throw new CustomException("INVALID_WORKFLOW_ACTION", "Workflow action is mandatory to update the booking status.");
 		}
 		CommunityHallBookingSearchCriteria bookingSearchCriteria = CommunityHallBookingSearchCriteria.builder()
-				.bookingNo(bookingNo).build();
+				.bookingNo(bookingNo)
+				.tenantId(StringUtils.isBlank(communityHallBookingUpdateStatusRequest.getTenantId()) ? null
+						: communityHallBookingUpdateStatusRequest.getTenantId().trim())
+				.build();
 		List<CommunityHallBookingDetail> bookingDetails = bookingRepository.getBookingDetails(bookingSearchCriteria);
-		bookingDetails = encryptionService.decryptObject(bookingDetails, communityHallBookingUpdateStatusRequest.getRequestInfo());
-		CommunityHallBookingRequest communityHallBookingRequest = CommunityHallBookingRequest.builder()
-				.hallsBookingApplication(bookingDetails.get(0))
-				.requestInfo(communityHallBookingUpdateStatusRequest.getRequestInfo()).build();
-		
-		//String bookingID = communityHallBookingRequest.getHallsBookingApplication().getApplicantDetail().getBookingId();
-		communityHallBookingRequest.getHallsBookingApplication()
-				.setWorkflow(communityHallBookingUpdateStatusRequest.getWorkflow());
-
-		if (bookingDetails.size() == 0) {
+		if (CollectionUtils.isEmpty(bookingDetails)) {
 			throw new CustomException("INVALID_BOOKING_CODE",
 					"Booking no not valid. Failed to update booking status for : " + bookingNo);
 		}
-		return updateBooking(communityHallBookingRequest, null, BookingStatusEnum.BOOKED);
+		if (bookingDetails.size() > 1) {
+			throw new CustomException("DUPLICATE_BOOKING_CODE",
+					"More than one booking found for booking no : " + bookingNo);
+		}
+		CommunityHallBookingDetail current = bookingDetails.get(0);
+		String action = communityHallBookingUpdateStatusRequest.getWorkflow().getAction();
+		validateStatusUpdate(current, action);
+		boolean approve = StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_APPROVE, action);
+		boolean locked = false;
+		if (approve) {
+			// the slots must still be free at the moment of approval, not only when the booking was created
+			validateNoApprovedBookingOnSameDates(current);
+			// the check above can be raced by another approval; the lock rows make the claim atomic
+			lockApprovedDates(current);
+			locked = true;
+		}
+
+		try {
+			bookingDetails = encryptionService.decryptObject(bookingDetails, communityHallBookingUpdateStatusRequest.getRequestInfo());
+			CommunityHallBookingRequest communityHallBookingRequest = CommunityHallBookingRequest.builder()
+					.hallsBookingApplication(bookingDetails.get(0))
+					.requestInfo(communityHallBookingUpdateStatusRequest.getRequestInfo()).build();
+			communityHallBookingRequest.getHallsBookingApplication()
+					.setWorkflow(communityHallBookingUpdateStatusRequest.getWorkflow());
+			CommunityHallBookingDetail updated = updateBooking(communityHallBookingRequest, null, BookingStatusEnum.BOOKED);
+			if (StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_REJECT, action)
+					|| StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_CANCEL, action)) {
+				bookingRepository.releaseApprovedDates(bookingNo);
+			}
+			return updated;
+		} catch (RuntimeException e) {
+			if (locked) {
+				// the approval did not go through, so the dates must not stay claimed
+				bookingRepository.releaseApprovedDates(bookingNo);
+			}
+			throw e;
+		}
+	}
+
+	/** Claims every day of the booking; a day another approved booking holds fails the approval. */
+	private void lockApprovedDates(CommunityHallBookingDetail booking) {
+		java.util.Map<String, java.util.Set<LocalDate>> daysByHall = new java.util.LinkedHashMap<>();
+		for (BookingSlotDetail slot : booking.getBookingSlotDetails()) {
+			LocalDate from = parseSlotDate(slot.getBookingDate());
+			LocalDate to = parseSlotDate(StringUtils.isBlank(slot.getBookingToDate()) ? slot.getBookingDate() : slot.getBookingToDate());
+			if (from == null || to == null || to.isBefore(from)) {
+				throw new CustomException("INVALID_BOOKING_DATE",
+						"Booking dates of " + booking.getBookingNo() + " are not valid, so availability cannot be checked.");
+			}
+			java.util.Set<LocalDate> days = daysByHall.computeIfAbsent(slot.getHallCode(), k -> new java.util.TreeSet<>());
+			for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+				days.add(d);
+			}
+		}
+		// a retry after an earlier failed attempt must not clash with its own rows
+		bookingRepository.releaseApprovedDates(booking.getBookingNo());
+		try {
+			for (java.util.Map.Entry<String, java.util.Set<LocalDate>> hall : daysByHall.entrySet()) {
+				bookingRepository.lockApprovedDates(booking.getTenantId(), booking.getCommunityHallCode(), hall.getKey(),
+						booking.getBookingNo(), hall.getValue());
+			}
+		} catch (org.springframework.dao.DuplicateKeyException e) {
+			bookingRepository.releaseApprovedDates(booking.getBookingNo());
+			throw new CustomException("SLOT_ALREADY_BOOKED", "Cannot approve booking " + booking.getBookingNo()
+					+ ": another booking was approved for the same hall and dates just now. Please refresh and check availability.");
+		}
+	}
+
+	/** Blocks a new booking on dates another booking of the hall already holds, the same rule the availability screen shows. */
+	private void validateNoActiveBookingOnSameDates(CommunityHallBookingDetail booking) {
+		if (CollectionUtils.isEmpty(booking.getBookingSlotDetails())) {
+			return;
+		}
+		for (BookingSlotDetail slot : booking.getBookingSlotDetails()) {
+			LocalDate from = parseSlotDate(slot.getBookingDate());
+			LocalDate to = parseSlotDate(StringUtils.isBlank(slot.getBookingToDate()) ? slot.getBookingDate() : slot.getBookingToDate());
+			if (from == null || to == null || to.isBefore(from)) {
+				throw new CustomException("INVALID_BOOKING_DATE", "Booking dates are not valid.");
+			}
+			if (from.isBefore(LocalDate.now())) {
+				throw new CustomException("BOOKING_DATE_PASSED", "Booking cannot be made for a date that has already passed.");
+			}
+			for (Map<String, Object> other : bookingRepository.getActiveSlotsOfHall(booking.getTenantId(),
+					booking.getCommunityHallCode(), slot.getHallCode(),
+					StringUtils.defaultString(booking.getBookingId()))) {
+				LocalDate otherFrom = parseSlotDate(String.valueOf(other.get("bookingDate")));
+				LocalDate otherTo = parseSlotDate(String.valueOf(other.get("bookingToDate")));
+				if (otherTo == null) {
+					otherTo = otherFrom; // older rows hold a placeholder instead of an end date: a single day
+				}
+				if (otherFrom != null && otherTo != null && !from.isAfter(otherTo) && !to.isBefore(otherFrom)) {
+					throw new CustomException("SLOT_ALREADY_BOOKED", "The hall is already booked or held from " + otherFrom
+							+ " to " + otherTo + ". Please choose different dates.");
+				}
+			}
+		}
+	}
+
+	/** Rejects an action that cannot apply to the booking's current state, before anything is generated or changed. */
+	private void validateStatusUpdate(CommunityHallBookingDetail booking, String action) {
+		String state = StringUtils.upperCase(StringUtils.defaultString(booking.getApplicationStatus()));
+		boolean closed = ("REJECTED".equals(state) || "CANCELLED".equals(state));
+		if (StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_APPROVE, action)) {
+			if ("APPROVED".equals(state)) {
+				throw new CustomException("BOOKING_ALREADY_APPROVED",
+						"Booking " + booking.getBookingNo() + " is already approved.");
+			}
+			if (closed) {
+				throw new CustomException("BOOKING_NOT_APPROVABLE", "Booking " + booking.getBookingNo()
+						+ " is " + state.toLowerCase() + " and cannot be approved.");
+			}
+			LocalDate lastDay = lastBookingDay(booking);
+			if (lastDay != null && lastDay.isBefore(LocalDate.now())) {
+				throw new CustomException("BOOKING_DATE_PASSED", "Booking " + booking.getBookingNo()
+						+ " cannot be approved because its booking date has already passed.");
+			}
+		} else if (closed) {
+			throw new CustomException("BOOKING_CLOSED", "Booking " + booking.getBookingNo() + " is already "
+					+ state.toLowerCase() + ", so no further action can be taken.");
+		}
+	}
+
+	/**
+	 * Another booking of the same hall that is already approved, and holds any of the same dates,
+	 * means approving this one would double book the hall.
+	 */
+	private void validateNoApprovedBookingOnSameDates(CommunityHallBookingDetail booking) {
+		if (CollectionUtils.isEmpty(booking.getBookingSlotDetails())) {
+			return;
+		}
+		for (BookingSlotDetail slot : booking.getBookingSlotDetails()) {
+			LocalDate from = parseSlotDate(slot.getBookingDate());
+			LocalDate to = parseSlotDate((StringUtils.isBlank(slot.getBookingToDate()) ? slot.getBookingDate() : slot.getBookingToDate()));
+			if (from == null || to == null) {
+				throw new CustomException("INVALID_BOOKING_DATE",
+						"Booking dates of " + booking.getBookingNo() + " are not valid, so availability cannot be checked.");
+			}
+			List<Map<String, Object>> held = bookingRepository.getApprovedSlotsOfHall(booking.getTenantId(),
+					booking.getCommunityHallCode(), slot.getHallCode(), booking.getBookingId());
+			for (Map<String, Object> other : held) {
+				LocalDate otherFrom = parseSlotDate(String.valueOf(other.get("bookingDate")));
+				LocalDate otherTo = parseSlotDate(String.valueOf(other.get("bookingToDate")));
+				if (otherTo == null) {
+					otherTo = otherFrom; // older rows hold a placeholder instead of an end date: a single day
+				}
+				if (otherFrom == null || otherTo == null) {
+					continue;
+				}
+				if (!from.isAfter(otherTo) && !to.isBefore(otherFrom)) {
+					throw new CustomException("SLOT_ALREADY_BOOKED", "Cannot approve booking " + booking.getBookingNo()
+							+ ": the hall is already booked from " + otherFrom + " to " + otherTo + " by booking "
+							+ other.get("bookingNo") + ", which overlaps " + from + " to " + to + ".");
+				}
+			}
+		}
+	}
+
+	private LocalDate lastBookingDay(CommunityHallBookingDetail booking) {
+		if (CollectionUtils.isEmpty(booking.getBookingSlotDetails())) {
+			return null;
+		}
+		return booking.getBookingSlotDetails().stream()
+				.map(slot -> parseSlotDate((StringUtils.isBlank(slot.getBookingToDate()) ? slot.getBookingDate() : slot.getBookingToDate())))
+				.filter(java.util.Objects::nonNull).max(LocalDate::compareTo).orElse(null);
+	}
+
+	/** Slot dates are saved as text, in either dd-MM-yyyy or yyyy-MM-dd. */
+	private LocalDate parseSlotDate(String value) {
+		if (StringUtils.isBlank(value)) {
+			return null;
+		}
+		for (String pattern : new String[] { "dd-MM-yyyy", "yyyy-MM-dd" }) {
+			try {
+				return LocalDate.parse(value.trim(), DateTimeFormatter.ofPattern(pattern));
+			} catch (java.time.format.DateTimeParseException e) {
+				// try the next format
+			}
+		}
+		return null;
 	}
 
 	@Override

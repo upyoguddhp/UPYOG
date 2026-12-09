@@ -38,6 +38,12 @@ public class DdpStatusCountResponse {
 	/** installation_done = true */
 	private Long installationDone;
 
+	/** dispatched and ULB verified, not installed yet (includes plates whose installation was rejected) */
+	private Long installationPending;
+
+	/** installation_status = 'REJECTED' (the plate may since have been reprinted) */
+	private Long installationRejected;
+
 	/** eg_grbg_ddp_dispatch rows with status = 'INITIATED', optionally filtered by ulb. */
 	private Long dispatchBatchesInitiated;
 

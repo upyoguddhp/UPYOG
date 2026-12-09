@@ -112,12 +112,28 @@ public class EnrichmentService {
 		return idResponses.stream().map(IdResponse::getId).collect(Collectors.toList());
 	}
 
+	/**
+	 * True for a workflow step that is neither the approval nor a closing action. A request without a
+	 * workflow (payment confirmation) is not a workflow step.
+	 */
+	private static boolean isIntermediateWorkflowAction(org.upyog.chb.web.models.workflow.ProcessInstance workflow) {
+		if (workflow == null || StringUtils.isBlank(workflow.getAction())) {
+			return false;
+		}
+		String action = workflow.getAction();
+		return !(StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_APPROVE, action)
+				|| StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_REJECT, action)
+				|| StringUtils.equalsIgnoreCase(CommunityHallBookingConstants.ACTION_CANCEL, action));
+	}
+
 	public void enrichUpdateBookingRequest(CommunityHallBookingRequest communityHallsBookingRequest,
 			BookingStatusEnum statusEnum) {
 		AuditDetails auditDetails = CommunityHallBookingUtil
 				.getAuditDetails(communityHallsBookingRequest.getRequestInfo().getUserInfo().getUuid(), false);
 		CommunityHallBookingDetail bookingDetail = communityHallsBookingRequest.getHallsBookingApplication();
-		if (statusEnum != null) {
+		// forward, verify and similar steps keep the booking status and slot statuses as they are
+		boolean intermediate = statusEnum != null && isIntermediateWorkflowAction(bookingDetail.getWorkflow());
+		if (statusEnum != null && !intermediate) {
 
 			bookingDetail.setBookingStatus(statusEnum.toString());
 			// bookingDetail.setReceiptNo(paymentRequest.getPayment().getTransactionNumber());;

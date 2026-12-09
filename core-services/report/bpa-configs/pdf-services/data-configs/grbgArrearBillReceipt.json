@@ -73,6 +73,12 @@
 						}
 					},
 					{
+						"variable": "wardNo",
+						"value": {
+							"path": "$.wardNo"
+						}
+					},
+					{
 						"variable": "address",
 						"value": {
 							"path": "$.address"
@@ -169,6 +175,12 @@
 						"variable": "fatherOrHusbandName",
 						"value": {
 								"path": "$.fatherOrHusbandName"
+						}
+					},
+					{
+						"variable": "paymentTxnId",
+						"value": {
+							"path": "$.paymentTxnId"
 						}
 					}
 				]

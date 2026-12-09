@@ -98,7 +98,10 @@ public class DoorPlateRepository {
 			+ "COUNT(*) FILTER (WHERE ddp_print_verified = true) AS ddp_print_verified, "
 			+ "COUNT(*) FILTER (WHERE ddp_dispatched = true) AS ddp_dispatched, "
 			+ "COUNT(*) FILTER (WHERE UPPER(vendor_print_verified) = 'REJECTED') AS vendor_print_verified_rejected, "
-			+ "COUNT(*) FILTER (WHERE installation_done = true) AS installation_done "
+			+ "COUNT(*) FILTER (WHERE installation_done = true) AS installation_done, "
+			+ "COUNT(*) FILTER (WHERE COALESCE(ddp_dispatched, false) AND UPPER(COALESCE(ulb_verification_status, '')) = 'VERIFIED' "
+			+ "AND NOT COALESCE(installation_done, false)) AS installation_pending, "
+			+ "COUNT(*) FILTER (WHERE UPPER(installation_status) = 'REJECTED') AS installation_rejected "
 			+ "FROM public.eg_grbg_account_ddp";
 
 	private static final String DISPATCH_BATCH_STATUS_COUNT_QUERY = "SELECT "
@@ -135,7 +138,9 @@ public class DoorPlateRepository {
 								.ddpPrintVerified(rs.getLong("ddp_print_verified"))
 								.ddpDispatched(rs.getLong("ddp_dispatched"))
 								.vendorPrintVerifiedRejected(rs.getLong("vendor_print_verified_rejected"))
-								.installationDone(rs.getLong("installation_done")));
+								.installationDone(rs.getLong("installation_done"))
+								.installationPending(rs.getLong("installation_pending"))
+								.installationRejected(rs.getLong("installation_rejected")));
 
 		StringBuilder query = new StringBuilder(DISPATCH_BATCH_STATUS_COUNT_QUERY);
 		List<Object> params = new ArrayList<>();

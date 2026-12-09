@@ -16,6 +16,7 @@ import org.egov.common.contract.request.User;
 import org.egov.digitaldoorplate.model.DdpDashboardRequest;
 import org.egov.digitaldoorplate.model.DdpDashboardResponse;
 import org.egov.digitaldoorplate.repository.DdpDashboardRepository;
+import org.egov.digitaldoorplate.repository.DdpDashboardRepository.Scope;
 import org.egov.digitaldoorplate.util.ResponseInfoFactory;
 import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,8 @@ public class DdpDashboardService {
 
 	private static final long HOUR_MS = 3600000L;
 	private static final long DAY_MS = 86400000L;
+	private static final long MAX_RANGE_DAYS = 366;
+	private static final int MAX_LIMIT = 200;
 
 	/** stage cards in lifecycle order; REJECTED aggregates both rejection stages. */
 	private static final List<String> CARD_ORDER = Arrays.asList("READY", "PRINTED", "PRINT_VERIFIED", "REJECTED",
@@ -44,14 +47,18 @@ public class DdpDashboardService {
 
 	private static final Map<String, List<String>> DEFAULT_SECTIONS = new HashMap<>();
 	static {
-		DEFAULT_SECTIONS.put("VENDOR", Arrays.asList("ageing", "rejections", "batches", "trend"));
-		DEFAULT_SECTIONS.put("ULB", Arrays.asList("batches", "progress", "attention", "wards", "geo"));
+		DEFAULT_SECTIONS.put("VENDOR", Arrays.asList("ageing", "rejections", "batches", "trend", "printToDispatch", "ulbReport"));
+		DEFAULT_SECTIONS.put("ULB", Arrays.asList("batches", "progress", "attention", "wards", "geo", "ulbReport"));
 		DEFAULT_SECTIONS.put("STATE",
-				Arrays.asList("ulbProgress", "turnaround", "trend", "vendorPerformance"));
+				Arrays.asList("ulbProgress", "turnaround", "trend", "vendorPerformance", "ulbReport",
+						"collectionStatus", "billingStatus", "attendance", "attendanceTrend"));
 	}
 
 	@Autowired
 	private DdpDashboardRepository repository;
+
+	@Autowired
+	private DdpOperationsService operationsService;
 
 	@Autowired
 	private ResponseInfoFactory responseInfoFactory;
@@ -65,6 +72,10 @@ public class DdpDashboardService {
 	@Value("${ddp.dashboard.role.ulb}")
 	private String ulbRoles;
 
+	/** zone used to group activity by calendar day */
+	@Value("${ddp.dashboard.timezone:Asia/Kolkata}")
+	private String timezone;
+
 	public DdpDashboardResponse search(DdpDashboardRequest request) {
 		RequestInfo requestInfo = request.getRequestInfo();
 		if (requestInfo == null || requestInfo.getUserInfo() == null) {
@@ -72,17 +83,21 @@ public class DdpDashboardService {
 		}
 		User user = requestInfo.getUserInfo();
 		String role = resolveRole(user);
+		Set<String> ownTenants = "ULB".equals(role) ? ulbTenants(user) : java.util.Collections.emptySet();
 		String tenantId = request.getTenantId();
 		if ("ULB".equals(role)) {
-			String userTenant = user.getTenantId();
-			tenantId = StringUtils.hasText(userTenant) && userTenant.contains(".") ? userTenant : tenantId;
-			if (!StringUtils.hasText(tenantId)) {
-				throw new CustomException("INVALID_REQUEST", "TenantId is required for ULB users.");
+			if (ownTenants.isEmpty()) {
+				throw new CustomException("UNAUTHORIZED", "No ULB is assigned to this user.");
+			}
+			// a ULB user can only ever see a ULB they hold a role in
+			if (!ownTenants.contains(tenantId)) {
+				tenantId = ownTenants.iterator().next();
 			}
 		}
-		String ward = request.getWard();
+		Scope scope = Scope.builder().tenantId(tenantId).ward(request.getWard()).batchNo(request.getBatchNo())
+				.vendor("STATE".equals(role) ? request.getVendor() : null).build();
 		long now = System.currentTimeMillis();
-		int limit = request.getLimit() != null && request.getLimit() > 0 ? request.getLimit() : 8;
+		int limit = request.getLimit() != null && request.getLimit() > 0 ? Math.min(request.getLimit(), MAX_LIMIT) : 8;
 
 		Map<String, String> config = repository.getConfig();
 		List<Map<String, Object>> sla = repository.getSla();
@@ -91,7 +106,7 @@ public class DdpDashboardService {
 			slaHours.put(String.valueOf(row.get("stage")), ((Number) row.get("slaHours")).longValue());
 		}
 
-		List<Map<String, Object>> stageRows = repository.stageCounts(tenantId, ward, now);
+		List<Map<String, Object>> stageRows = repository.stageCounts(scope, now);
 		long total = stageRows.stream().mapToLong(r -> ((Number) r.get("count")).longValue()).sum();
 
 		List<String> sections = CollectionUtils.isEmpty(request.getSections()) ? DEFAULT_SECTIONS.get(role)
@@ -99,53 +114,88 @@ public class DdpDashboardService {
 		long trendDays = cfgLong(config, "trend.default.days", 30);
 		long from = request.getFromDate() != null ? request.getFromDate() : now - trendDays * DAY_MS;
 		long to = request.getToDate() != null ? request.getToDate() : now;
+		if (from > to || to - from > MAX_RANGE_DAYS * DAY_MS) {
+			throw new CustomException("INVALID_DATE_RANGE",
+					"The from date must be before the to date, and the range at most " + MAX_RANGE_DAYS + " days.");
+		}
 
 		Map<String, Object> out = new LinkedHashMap<>();
 		for (String section : sections) {
 			switch (section) {
 			case "ageing":
-				out.put(section, ageing(repository.readyAgeDays(tenantId, ward, now), config));
+				out.put(section, ageing(repository.readyAgeDays(scope, now), config));
 				break;
 			case "rejections":
-				out.put(section, rejections(repository.rejections(tenantId, ward, limit * 2, now), stageRows));
+				out.put(section, rejections(repository.rejections(scope, limit, now), stageRows));
 				break;
 			case "batches":
-				out.put(section, batches(repository.batches("ULB".equals(role) ? tenantId : request.getTenantId(),
-						limit), slaHours, now));
+				out.put(section, batches(repository.batches(scope, limit), slaHours, now));
 				break;
 			case "progress":
 				out.put(section, progress(stageRows, total, config));
 				break;
 			case "attention":
-				out.put(section, attention(tenantId, ward, now, config, slaHours));
+				out.put(section, attention(scope, now, config, slaHours));
 				break;
 			case "wards":
-				out.put(section, repository.wardProgress(tenantId, limit + 4, now));
+				out.put(section, repository.wardProgress(scope, MAX_LIMIT, now));
 				break;
 			case "geo":
-				out.put(section, repository.installedGeo(tenantId, ward, 500));
+				out.put(section, repository.geo(scope, 1000, now));
 				break;
 			case "trend":
-				out.put(section, trend(repository.trend(tenantId, from, to), from, to));
+				out.put(section, trend(repository.trend(scope, from, to, timezone), from, to));
+				break;
+			case "printToDispatch":
+				out.put(section, printToDispatch(repository.printToDispatch(scope, from, to), slaHours));
 				break;
 			case "ulbProgress":
-				out.put(section, ulbProgress(repository.ulbProgress(tenantId, limit, now), config));
+				out.put(section, ulbProgress(repository.ulbProgress(scope, limit, now), config));
+				break;
+			case "ulbReport":
+				// every ULB in scope: a report must not be cut off by the panel limit
+				out.put(section, repository.ulbReport(scope, now));
 				break;
 			case "turnaround":
-				out.put(section, turnaround(repository.turnaround(tenantId, from, to), sla));
+				out.put(section, turnaround(repository.turnaround(scope, from, to), sla));
 				break;
 			case "vendorPerformance":
-				out.put(section, vendorPerformance(repository.vendorPerformance(tenantId, from, to), slaHours, config));
+				out.put(section, vendorPerformance(repository.vendorPerformance(scope, from, to), slaHours, config));
+				break;
+			case "collectionStatus":
+				requireNotVendor(role);
+				out.put(section, operationsService.collectionStatus(scope, from, to));
+				break;
+			case "billingStatus":
+				requireNotVendor(role);
+				out.put(section, operationsService.billingStatus(scope, from, to));
+				break;
+			case "attendance":
+				requireNotVendor(role);
+				out.put(section, operationsService.attendance(scope, from, to, timezone));
+				break;
+			case "attendanceTrend":
+				requireNotVendor(role);
+				out.put(section, operationsService.attendanceTrend(scope, from, to, timezone));
 				break;
 			default:
 				log.warn("Unknown DDP dashboard section requested: {}", section);
 			}
 		}
 
+		out.put("filters", filterOptions(role, tenantId, ownTenants));
+
 		return DdpDashboardResponse.builder()
 				.responseInfo(responseInfoFactory.createResponseInfoFromRequestInfo(requestInfo, true)).role(role)
-				.tenantId(tenantId).generatedAt(now).total(total).stages(stageCards(stageRows, total, slaHours))
+				.tenantId(tenantId).generatedAt(now).total(total).stages(stageCards(stageRows, repository.milestones(scope, now), total, slaHours))
 				.sla(sla).config(config).sections(out).build();
+	}
+
+	/** collection, billing and attendance figures are for the department, not for print vendors. */
+	private void requireNotVendor(String role) {
+		if ("VENDOR".equals(role)) {
+			throw new CustomException("UNAUTHORIZED", "Print vendors cannot view this section.");
+		}
 	}
 
 	private String resolveRole(User user) {
@@ -167,8 +217,8 @@ public class DdpDashboardService {
 		return Arrays.stream(csv.split(",")).map(String::trim).anyMatch(codes::contains);
 	}
 
-	private List<Map<String, Object>> stageCards(List<Map<String, Object>> rows, long total,
-			Map<String, Long> slaHours) {
+	private List<Map<String, Object>> stageCards(List<Map<String, Object>> rows, Map<String, Object> milestones,
+			long total, Map<String, Long> slaHours) {
 		Map<String, long[]> by = new HashMap<>(); // stage -> {count, overdue}
 		for (Map<String, Object> r : rows) {
 			by.put(String.valueOf(r.get("stage")), new long[] { ((Number) r.get("count")).longValue(),
@@ -199,6 +249,10 @@ public class DdpDashboardService {
 			card.put("stage", key);
 			card.put("count", count);
 			card.put("percent", total == 0 ? 0 : round1(count * 100.0 / total));
+			// count and overdue describe plates at this stage now; completed also includes those that moved on
+			long completed = milestones.get(key) == null ? 0 : ((Number) milestones.get(key)).longValue();
+			card.put("completed", completed);
+			card.put("completedPercent", total == 0 ? 0 : round1(completed * 100.0 / total));
 			card.put("overdue", slaHours.containsKey(key) || "REJECTED".equals(key) ? (Object) overdue : null);
 			cards.add(card);
 		}
@@ -209,7 +263,12 @@ public class DdpDashboardService {
 		List<Long> edges = Arrays.stream(config.getOrDefault("ageing.bucket.days", "2,7,14").split(","))
 				.map(String::trim).filter(s -> !s.isEmpty()).map(Long::parseLong).collect(Collectors.toList());
 		long[] counts = new long[edges.size() + 1];
+		long unknown = 0;
 		for (Map<String, Object> r : rows) {
+			if (r.get("days") == null) {
+				unknown += ((Number) r.get("count")).longValue();
+				continue;
+			}
 			long days = ((Number) r.get("days")).longValue();
 			long c = ((Number) r.get("count")).longValue();
 			int idx = edges.size();
@@ -239,6 +298,7 @@ public class DdpDashboardService {
 		}
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("buckets", buckets);
+		out.put("unknownAge", unknown);
 		return out;
 	}
 
@@ -267,12 +327,12 @@ public class DdpDashboardService {
 			long plates = ((Number) r.get("plates")).longValue();
 			long verified = ((Number) r.get("verifiedPlates")).longValue();
 			String display;
-			if ("SUBMITTED".equals(status)) {
-				display = "IN_TRANSIT";
-			} else if (plates > 0 && verified >= plates) {
+			if (plates > 0 && verified >= plates) {
 				display = "VERIFIED";
 			} else if (verified > 0) {
 				display = "PARTIALLY_VERIFIED";
+			} else if ("SUBMITTED".equals(status)) {
+				display = "IN_TRANSIT";
 			} else {
 				display = "RECEIVED";
 			}
@@ -301,30 +361,55 @@ public class DdpDashboardService {
 		return out;
 	}
 
-	private Map<String, Object> attention(String tenantId, String ward, long now, Map<String, String> config,
+	private Map<String, Object> attention(Scope scope, long now, Map<String, String> config,
 			Map<String, Long> slaHours) {
 		int stuckDays = (int) cfgLong(config, "attention.stuck.days", 7);
-		Map<String, Object> counts = repository.attention(tenantId, ward, now, stuckDays);
-		long dispatchedSla = slaHours.getOrDefault("DISPATCHED", 0L);
-		long overdueBatches = repository.batches(tenantId, 200).stream()
-				.filter(b -> b.get("dispatchDate") != null
-						&& !"VERIFIED".equals(batchDisplay(b))
-						&& now > ((Number) b.get("dispatchDate")).longValue() + dispatchedSla * HOUR_MS)
-				.count();
-		Map<String, Object> out = new LinkedHashMap<>(counts);
+		Map<String, Object> out = new LinkedHashMap<>(repository.attention(scope, now, stuckDays));
 		out.put("stuckDays", stuckDays);
-		out.put("overdueBatches", overdueBatches);
+		out.put("overdueBatches",
+				repository.overdueBatches(scope, now - slaHours.getOrDefault("DISPATCHED", 0L) * HOUR_MS));
 		return out;
 	}
 
-	private String batchDisplay(Map<String, Object> b) {
-		long plates = ((Number) b.get("plates")).longValue();
-		long verified = ((Number) b.get("verifiedPlates")).longValue();
-		return plates > 0 && verified >= plates ? "VERIFIED" : "OPEN";
+	/** SLA for print to dispatch is the print verification plus the dispatch stage allowance. */
+	private Map<String, Object> printToDispatch(Map<String, Object> row, Map<String, Long> slaHours) {
+		long sla = slaHours.getOrDefault("PRINTED", 0L) + slaHours.getOrDefault("PRINT_VERIFIED", 0L);
+		Double avg = row.get("avgHours") == null ? null : ((Number) row.get("avgHours")).doubleValue();
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("plates", row.get("plates"));
+		out.put("avgHours", avg == null ? null : round1(avg));
+		out.put("slaHours", sla);
+		out.put("withinSla", avg == null || sla == 0 ? null : avg <= sla);
+		return out;
+	}
+
+	private Set<String> ulbTenants(User user) {
+		Set<String> tenants = new java.util.LinkedHashSet<>();
+		if (isUlbTenant(user.getTenantId())) {
+			tenants.add(user.getTenantId());
+		}
+		if (user.getRoles() != null) {
+			user.getRoles().stream().filter(r -> hasAny(java.util.Collections.singleton(r.getCode()), ulbRoles))
+					.map(Role::getTenantId).filter(this::isUlbTenant).forEach(tenants::add);
+		}
+		return tenants;
+	}
+
+	private boolean isUlbTenant(String tenantId) {
+		return StringUtils.hasText(tenantId) && tenantId.contains(".");
+	}
+
+	private Map<String, Object> filterOptions(String role, String tenantId, Set<String> ownTenants) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("ulbs", "ULB".equals(role) ? new ArrayList<>(ownTenants) : repository.ulbOptions());
+		out.put("wards", StringUtils.hasText(tenantId) ? repository.wardOptions(tenantId) : new ArrayList<>());
+		out.put("batches", repository.batchOptions(tenantId, MAX_LIMIT));
+		out.put("vendors", "STATE".equals(role) ? repository.vendorOptions(tenantId) : new ArrayList<>());
+		return out;
 	}
 
 	private Map<String, Object> trend(List<Map<String, Object>> rows, long from, long to) {
-		java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+		java.time.ZoneId zone = java.time.ZoneId.of(timezone);
 		java.time.LocalDate start = java.time.Instant.ofEpochMilli(from).atZone(zone).toLocalDate();
 		java.time.LocalDate end = java.time.Instant.ofEpochMilli(to).atZone(zone).toLocalDate();
 		List<String> days = new ArrayList<>();
@@ -418,7 +503,11 @@ public class DdpDashboardService {
 			long verified = ((Number) r.get("verified")).longValue();
 			long rejected = ((Number) r.get("rejected")).longValue();
 			Map<String, Object> row = new LinkedHashMap<>();
-			row.put("vendor", r.get("vendor"));
+			String vendorId = String.valueOf(r.get("vendorId"));
+			// backfilled events carry only the user uuid
+			row.put("vendorId", vendorId);
+			row.put("vendor", r.get("vendor") != null ? r.get("vendor")
+					: "Vendor " + vendorId.substring(0, Math.min(8, vendorId.length())));
 			Double avg = r.get("avgPrintHours") == null ? null : ((Number) r.get("avgPrintHours")).doubleValue();
 			row.put("avgPrintHours", avg == null ? null : round1(avg));
 			row.put("verified", verified);
