@@ -93,16 +93,32 @@ public class DoorPlateRepository {
 		return jdbcTemplate.query(query, preparedStatementValues.toArray(), rowMapper);
 	}
 
+	/**
+	 * {@code d.*} filters mirror the lifecycle semantics in
+	 * {@code DdpDashboardRepository#STAGE_SQL}: vendor_print_verified counts
+	 * exclude rows currently stuck in a vendor rejection (ddp_print_verified
+	 * stays true after a rejection, until the vendor re-verifies), and
+	 * ulb_verification_rejected excludes plates that have since been
+	 * installed. Joined to eg_grbg_account so counts can be scoped by ULB
+	 * (tenant_id).
+	 */
 	private static final String DDP_STATUS_COUNT_QUERY = "SELECT "
-			+ "COUNT(*) FILTER (WHERE is_ready_for_printing = true) AS is_ready_for_printing, "
-			+ "COUNT(*) FILTER (WHERE ddp_print_verified = true) AS ddp_print_verified, "
-			+ "COUNT(*) FILTER (WHERE ddp_dispatched = true) AS ddp_dispatched, "
-			+ "COUNT(*) FILTER (WHERE UPPER(vendor_print_verified) = 'REJECTED') AS vendor_print_verified_rejected, "
-			+ "COUNT(*) FILTER (WHERE installation_done = true) AS installation_done, "
-			+ "COUNT(*) FILTER (WHERE COALESCE(ddp_dispatched, false) AND UPPER(COALESCE(ulb_verification_status, '')) = 'VERIFIED' "
-			+ "AND NOT COALESCE(installation_done, false)) AS installation_pending, "
-			+ "COUNT(*) FILTER (WHERE UPPER(installation_status) = 'REJECTED') AS installation_rejected "
-			+ "FROM public.eg_grbg_account_ddp";
+			+ "COUNT(*) FILTER (WHERE d.is_ready_for_printing = true) AS is_ready_for_printing, "
+			+ "COUNT(*) FILTER (WHERE d.ddp_print_verified = true) AS ddp_print_verified, "
+			+ "COUNT(*) FILTER (WHERE UPPER(COALESCE(d.vendor_print_verified,'')) <> 'REJECTED' "
+			+ "AND (COALESCE(d.ddp_print_verified,false) OR UPPER(COALESCE(d.vendor_print_verified,'')) = 'VERIFIED')) "
+			+ "AS vendor_print_verified, "
+			+ "COUNT(*) FILTER (WHERE UPPER(d.vendor_print_verified) = 'REJECTED') AS vendor_print_verified_rejected, "
+			+ "COUNT(*) FILTER (WHERE d.ddp_dispatched = true) AS ddp_dispatched, "
+			+ "COUNT(*) FILTER (WHERE d.ulb_verified = true) AS ulb_verified, "
+			+ "COUNT(*) FILTER (WHERE UPPER(d.ulb_verification_status) = 'VERIFIED') AS ulb_verification_verified, "
+			+ "COUNT(*) FILTER (WHERE UPPER(COALESCE(d.ulb_verification_status,'')) = 'REJECTED' "
+			+ "AND NOT COALESCE(d.installation_done,false)) AS ulb_verification_rejected, "
+			+ "COUNT(*) FILTER (WHERE d.installation_done = true) AS installation_done, "
+			+ "COUNT(*) FILTER (WHERE COALESCE(d.ddp_dispatched, false) AND UPPER(COALESCE(d.ulb_verification_status, '')) = 'VERIFIED' "
+			+ "AND NOT COALESCE(d.installation_done, false)) AS installation_pending, "
+			+ "COUNT(*) FILTER (WHERE UPPER(d.installation_status) = 'REJECTED') AS installation_rejected "
+			+ "FROM public.eg_grbg_account_ddp d JOIN public.eg_grbg_account acc ON acc.uuid = d.garbage_account_uuid";
 
 	private static final String DISPATCH_BATCH_STATUS_COUNT_QUERY = "SELECT "
 			+ "COUNT(*) FILTER (WHERE status = 'INITIATED') AS dispatch_initiated, "
@@ -128,16 +144,29 @@ public class DoorPlateRepository {
 	/**
 	 * Counts eg_grbg_account_ddp rows for each DDP workflow status, plus
 	 * eg_grbg_ddp_dispatch batch counts per status (INITIATED/SUBMITTED/
-	 * RECEIVED), optionally restricted to one ULB.
+	 * RECEIVED). When ulb is set, both the plate counts (via
+	 * eg_grbg_account.tenant_id) and the dispatch-batch counts (via
+	 * eg_grbg_ddp_dispatch.ulb) are restricted to it.
 	 */
 	public org.egov.digitaldoorplate.model.DdpStatusCountResponse getDdpStatusCounts(String ulb) {
+		StringBuilder statusQuery = new StringBuilder(DDP_STATUS_COUNT_QUERY);
+		List<Object> statusParams = new ArrayList<>();
+		if (org.apache.commons.lang3.StringUtils.isNotEmpty(ulb)) {
+			statusQuery.append(" WHERE acc.tenant_id = ?");
+			statusParams.add(ulb);
+		}
+
 		org.egov.digitaldoorplate.model.DdpStatusCountResponse.DdpStatusCountResponseBuilder builder = jdbcTemplate
-				.queryForObject(DDP_STATUS_COUNT_QUERY,
+				.queryForObject(statusQuery.toString(), statusParams.toArray(),
 						(rs, rowNum) -> org.egov.digitaldoorplate.model.DdpStatusCountResponse.builder()
 								.isReadyForPrinting(rs.getLong("is_ready_for_printing"))
 								.ddpPrintVerified(rs.getLong("ddp_print_verified"))
-								.ddpDispatched(rs.getLong("ddp_dispatched"))
+								.vendorPrintVerified(rs.getLong("vendor_print_verified"))
 								.vendorPrintVerifiedRejected(rs.getLong("vendor_print_verified_rejected"))
+								.ddpDispatched(rs.getLong("ddp_dispatched"))
+								.ulbVerified(rs.getLong("ulb_verified"))
+								.ulbVerificationVerified(rs.getLong("ulb_verification_verified"))
+								.ulbVerificationRejected(rs.getLong("ulb_verification_rejected"))
 								.installationDone(rs.getLong("installation_done"))
 								.installationPending(rs.getLong("installation_pending"))
 								.installationRejected(rs.getLong("installation_rejected")));
