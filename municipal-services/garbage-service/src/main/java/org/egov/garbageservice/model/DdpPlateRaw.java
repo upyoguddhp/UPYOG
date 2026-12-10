@@ -16,7 +16,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class DdpPlateRaw {
 
-	private String garbageId;
+	private String applicationNo;
+
+	private String ulb;
 
 	private String tenantId;
 

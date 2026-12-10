@@ -21,6 +21,8 @@ public class DdpPlateDetail {
 
 	private String garbageId;
 
+	private String ulb;
+
 	private String propertyId;
 
 	/** eg_pt_owner's generic name field (User.name), not propertyOwnerName. */

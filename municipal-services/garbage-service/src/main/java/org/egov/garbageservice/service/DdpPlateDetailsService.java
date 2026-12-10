@@ -99,7 +99,8 @@ public class DdpPlateDetailsService {
 			PtOwnerInfo owner = null == property ? null : findPrimaryOwner(property.getOwners());
 			PtAddress address = null == property ? null : property.getAddress();
 
-			details.add(DdpPlateDetail.builder().garbageId(raw.getGarbageId())
+			details.add(DdpPlateDetail.builder().garbageId(raw.getApplicationNo())
+					.ulb(raw.getUlb())
 					.propertyId(null != property && StringUtils.hasText(property.getPropertyId())
 							? property.getPropertyId()
 							: raw.getPropertyId())
