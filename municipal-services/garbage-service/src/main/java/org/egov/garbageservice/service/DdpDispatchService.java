@@ -394,8 +394,8 @@ public class DdpDispatchService {
 							: null;
 		}
 
-		return ScannedPlateInfo.builder().ownerName(ownerName).ward(ward).propertyId(raw.getPropertyId())
-				.ulbVerificationStatus(raw.getUlbVerificationStatus()).build();
+		return ScannedPlateInfo.builder().garbageUuid(raw.getGarbageUuid()).ownerName(ownerName).ward(ward)
+				.propertyId(raw.getPropertyId()).ulbVerificationStatus(raw.getUlbVerificationStatus()).build();
 	}
 
 	private PtOwnerInfo findPrimaryOwner(List<PtOwnerInfo> owners) {

@@ -67,7 +67,8 @@ public class DdpDispatchRepository {
 	 * ulb_verification_status reflects whether the ULB has verified or
 	 * rejected the plate since dispatch; PENDING when it has not acted yet.
 	 */
-	private static final String SELECT_SCANNED_PLATES_BY_BATCH_NO = "SELECT acc.tenant_id as tenant_id, "
+	private static final String SELECT_SCANNED_PLATES_BY_BATCH_NO = "SELECT acc.uuid as garbage_account_uuid, "
+			+ "acc.tenant_id as tenant_id, "
 			+ "acc.system_property_id as system_property_id, "
 			+ "COALESCE(acc.system_property_id, acc.system_property_id) as property_id, "
 			+ "COALESCE(UPPER(ddp.ulb_verification_status), 'PENDING') as ulb_verification_status "
@@ -148,7 +149,8 @@ public class DdpDispatchRepository {
 
 	public List<ScannedPlateRaw> findScannedPlateRawByBatchNo(String batchNo) {
 		return jdbcTemplate.query(SELECT_SCANNED_PLATES_BY_BATCH_NO,
-				(rs, rowNum) -> ScannedPlateRaw.builder().tenantId(rs.getString("tenant_id"))
+				(rs, rowNum) -> ScannedPlateRaw.builder().garbageUuid(rs.getString("garbage_account_uuid"))
+						.tenantId(rs.getString("tenant_id"))
 						.systemPropertyId(rs.getString("system_property_id"))
 						.propertyId(rs.getString("property_id"))
 						.ulbVerificationStatus(rs.getString("ulb_verification_status")).build(),

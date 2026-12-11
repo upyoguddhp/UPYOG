@@ -15,6 +15,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ScannedPlateRaw {
 
+	/** eg_grbg_account.uuid - the garbage account's own identity key. */
+	private String garbageUuid;
+
 	private String tenantId;
 
 	private String systemPropertyId;

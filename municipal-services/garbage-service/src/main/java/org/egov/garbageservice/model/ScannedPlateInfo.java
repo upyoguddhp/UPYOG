@@ -19,6 +19,9 @@ import lombok.NoArgsConstructor;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ScannedPlateInfo {
 
+	@JsonProperty("garbageUuid")
+	private String garbageUuid;
+
 	@JsonProperty("ownerName")
 	private String ownerName;
 

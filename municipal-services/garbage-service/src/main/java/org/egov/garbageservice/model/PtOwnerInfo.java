@@ -26,13 +26,6 @@ public class PtOwnerInfo {
 	 */
 	private String propertyOwnerName;
 
-	/**
-	 * The generic name inherited from User (not eg_pt_owner's own
-	 * propertyOwnerName column above) - read by DdpPlateDetailsService for
-	 * the DDP plate details API, per that endpoint's own naming choice.
-	 */
-	private String name;
-
 	private Boolean isPrimaryOwner;
 
 	/**

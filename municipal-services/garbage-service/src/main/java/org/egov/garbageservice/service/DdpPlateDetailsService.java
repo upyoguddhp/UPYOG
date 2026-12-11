@@ -104,7 +104,7 @@ public class DdpPlateDetailsService {
 					.propertyId(null != property && StringUtils.hasText(property.getPropertyId())
 							? property.getPropertyId()
 							: raw.getPropertyId())
-					.ownerName(null == owner ? null : owner.getName())
+					.ownerName(null == owner ? null : owner.getPropertyOwnerName())
 					.mobileNumber(null == owner ? null : owner.getMobileNumber())
 					.ward(toWard(address))
 					.address(toPropertyAddress(address))
