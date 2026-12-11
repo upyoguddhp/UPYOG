@@ -317,7 +317,7 @@ public class GarbageAccountSchedulerService {
 
 								GrbgBillTrackerSearchCriteria prevCriteria = GrbgBillTrackerSearchCriteria.builder()
 										.grbgApplicationIds(Collections.singleton(String.valueOf(garbageAccount.getGrbgApplicationNumber())))
-										.status(new HashSet<>(Arrays.asList("ACTIVE", "ADVANCE_ADJUSTED")))
+										.status(new HashSet<>(Arrays.asList("ACTIVE", "ADVANCE_ADJUSTED", "PARTIALLY_PAID")))
 										.tenantId(garbageAccount.getTenantId())
 										.build();
 
