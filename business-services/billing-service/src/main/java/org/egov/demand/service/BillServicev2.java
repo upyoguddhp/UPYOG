@@ -116,6 +116,7 @@ import org.egov.demand.model.BillCancelRequest;
 import java.util.Objects;
 import org.egov.demand.web.contract.CustomAmountUpdateRequest;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -635,6 +636,8 @@ public class BillServicev2 {
 				List<Demand> demandsForSingleCode = consumerCodeAndDemands.getValue();
 				BusinessServiceDetail business = businessMap.get(demandsForSingleCode.get(0).getBusinessService());
 				BillStatus billStatus = BillStatus.ACTIVE;
+				boolean hasPartiallyPaidDemand = false;
+				boolean hasAdvanceAdjustedDemand = false;
 				
 				String billId = UUID.randomUUID().toString();
 				String billNumber = getBillNumbers(requestInfo, tenantId, demandForOneTenant.get(0).getBusinessService(), 1).get(0);
@@ -648,11 +651,21 @@ public class BillServicev2 {
 					billDetail.setId(billDetailId);
 					billDetails.add(billDetail);
 					billAmount = billAmount.add(billDetail.getAmount());
-					if (Boolean.FALSE.equals(demand.getIsPaymentCompleted()) && demand.getDemandDetails() != null
-							&& demand.getDemandDetails().stream().anyMatch(detail -> detail.getCollectionAmount() != null
-									&& detail.getCollectionAmount().compareTo(BigDecimal.ZERO) > 0)) {
-						billStatus = BillStatus.ADVANCE_ADJUSTED;
+					if (Boolean.FALSE.equals(demand.getIsPaymentCompleted()) && hasCollection(demand)) {
+						if (hasBillId(demand)) {
+							hasPartiallyPaidDemand = true;
+						} else {
+							hasAdvanceAdjustedDemand = true;
+						}
 					}
+				}
+
+				// A payment against an already billed demand is a partial payment, not an advance.
+				// Prefer that status when the generated bill includes both kinds of demand.
+				if (hasPartiallyPaidDemand) {
+					billStatus = BillStatus.PARTIALLY_PAID;
+				} else if (hasAdvanceAdjustedDemand) {
+					billStatus = BillStatus.ADVANCE_ADJUSTED;
 				}
 				
 				if ((billAmount.compareTo(BigDecimal.ZERO) >= 0) || (billAmount.compareTo(BigDecimal.ZERO) < 0 && ADVANCE_ALLOWED_BUSINESS_SERVICES.contains(demands.get(0).getBusinessService()))) {
@@ -681,6 +694,46 @@ public class BillServicev2 {
 
 		}
 		return bills;
+	}
+
+	private boolean hasCollection(Demand demand) {
+		return demand.getDemandDetails() != null
+				&& demand.getDemandDetails().stream().anyMatch(detail -> detail.getCollectionAmount() != null
+						&& detail.getCollectionAmount().compareTo(BigDecimal.ZERO) > 0);
+	}
+
+	private boolean hasBillId(Demand demand) {
+		Object additionalDetails = demand.getAdditionalDetails();
+		if (additionalDetails instanceof JsonNode) {
+			return hasBillId((JsonNode) additionalDetails);
+		}
+		if (additionalDetails instanceof Map) {
+			return hasBillIdValue(((Map<?, ?>) additionalDetails).get("billId"));
+		}
+		if (additionalDetails instanceof String) {
+			try {
+				return hasBillId(mapper.readTree((String) additionalDetails));
+			} catch (JsonProcessingException e) {
+				return false;
+			}
+		}
+		return false;
+	}
+
+	private boolean hasBillId(JsonNode additionalDetails) {
+		if (additionalDetails == null || !additionalDetails.isObject())
+			return false;
+
+		JsonNode billId = additionalDetails.get("billId");
+		return billId != null && !billId.isNull() && !billId.asText().trim().isEmpty();
+	}
+
+	private boolean hasBillIdValue(Object billId) {
+		if (billId == null)
+			return false;
+
+		String value = billId.toString().trim();
+		return !value.isEmpty() && !"null".equalsIgnoreCase(value);
 	}
 
 	private List<String> getBillNumbers(RequestInfo requestInfo, String tenantId, String module, int count) {
