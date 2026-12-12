@@ -648,11 +648,6 @@ public class BillServicev2 {
 					billDetail.setId(billDetailId);
 					billDetails.add(billDetail);
 					billAmount = billAmount.add(billDetail.getAmount());
-					if (Boolean.FALSE.equals(demand.getIsPaymentCompleted()) && demand.getDemandDetails() != null
-							&& demand.getDemandDetails().stream().anyMatch(detail -> detail.getCollectionAmount() != null
-									&& detail.getCollectionAmount().compareTo(BigDecimal.ZERO) > 0)) {
-						billStatus = BillStatus.ADVANCE_ADJUSTED;
-					}
 				}
 				
 				if ((billAmount.compareTo(BigDecimal.ZERO) >= 0) || (billAmount.compareTo(BigDecimal.ZERO) < 0 && ADVANCE_ALLOWED_BUSINESS_SERVICES.contains(demands.get(0).getBusinessService()))) {

@@ -309,12 +309,19 @@ public class GarbageAccountSchedulerService {
 								GrbgBillTracker grbgBillTracker = garbageAccountService
 										.saveToGarbageBillTracker(grbgBillTrackerRequest);
 								grbgBillTrackers.add(grbgBillTracker);
-								// Status comes from the bill we just fetched above - no need to search
-								// billing-service again just to re-read it (that extra search also
-								// triggers billing-service's per-bill callback into this service's
-								// /extract-tracker endpoint for every GB bill it returns).
-								syncTrackerWithBillStatus(grbgBillTracker, billResponse.getBill().get(0));
-
+								
+								BillSearchCriteria billSearchCriteria = new BillSearchCriteria();
+								billSearchCriteria.setBillId(
+								        Collections.singleton(billResponse.getBill().get(0).getId())
+								);
+								billSearchCriteria.setTenantId(garbageAccount.getTenantId());
+								BillResponse latestBill = billService.searchBill(
+								        billSearchCriteria,
+								        generateBillRequest.getRequestInfo()
+								);
+								
+								updateAdvanceAdjustedStatus(grbgBillTracker, latestBill.getBill().get(0), generateBillRequest.getRequestInfo());
+								syncTrackerWithBillStatus(grbgBillTracker, latestBill.getBill().get(0));
 								GrbgBillTrackerSearchCriteria prevCriteria = GrbgBillTrackerSearchCriteria.builder()
 										.grbgApplicationIds(Collections.singleton(String.valueOf(garbageAccount.getGrbgApplicationNumber())))
 										.status(new HashSet<>(Arrays.asList("ACTIVE", "ADVANCE_ADJUSTED", "PARTIALLY_PAID")))
@@ -1388,6 +1395,33 @@ public class GarbageAccountSchedulerService {
 						&& ulbWard.getUlbName().equals(account.getAddresses().get(0).getUlbName())
 						&& ulbWard.getWardName().equals(account.getAddresses().get(0).getWardName()))
 				.collect(Collectors.toList());
+	}
+	
+	private void updateAdvanceAdjustedStatus(GrbgBillTracker tracker, Bill bill, RequestInfo requestInfo ) {
+		if (bill == null || tracker == null || Bill.StatusEnum.ACTIVE != bill.getStatus()) {
+			return;
+		}
+		if (CollectionUtils.isEmpty(bill.getBillDetails())) {
+			return;
+		}
+		boolean isAdvanceAdjusted = bill.getBillDetails().stream()
+		        .filter(billDetail -> tracker.getDemandId().equals(billDetail.getDemandId()))
+		        .filter(billDetail -> !CollectionUtils.isEmpty(billDetail.getBillAccountDetails()))
+		        .flatMap(billDetail -> billDetail.getBillAccountDetails().stream())
+		        .anyMatch(accountDetail ->
+		                accountDetail.getAmount() != null
+		                && accountDetail.getAdjustedAmount() != null
+		                && accountDetail.getAdjustedAmount().compareTo(BigDecimal.ZERO) > 0
+		                && accountDetail.getAdjustedAmount().compareTo(accountDetail.getAmount()) < 0
+		        );
+		
+		if (isAdvanceAdjusted) {
+			tracker.setStatus("ADVANCE_ADJUSTED");
+			bill.setStatus(Bill.StatusEnum.ADVANCE_ADJUSTED);
+			garbageBillTrackerRepository.updateStatusBillTracker(tracker);
+			billService.updateBill(requestInfo, Collections.singletonList(bill));
+			log.info(smsHost);
+		}
 	}
 
 }
