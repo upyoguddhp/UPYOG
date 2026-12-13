@@ -1420,7 +1420,6 @@ public class GarbageAccountSchedulerService {
 			bill.setStatus(Bill.StatusEnum.ADVANCE_ADJUSTED);
 			garbageBillTrackerRepository.updateStatusBillTracker(tracker);
 			billService.updateBill(requestInfo, Collections.singletonList(bill));
-			log.info(smsHost);
 		}
 	}
 
