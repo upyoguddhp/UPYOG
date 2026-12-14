@@ -95,20 +95,20 @@ public class GarbageBillTrackerRepository {
 	        "SET additionaldetail = " +
 	        "    jsonb_set( " +
 	        "        jsonb_set( " +
-	        "            jsonb_set( " +
-	        "                COALESCE(additionaldetail, '{}'::jsonb), " +
-	        "                '{paymentTxnMode}', " +
-	        "                to_jsonb(CAST(:paymentTxnMode AS text)), " +
-	        "                true " +
-	        "            ), " +
-	        "            '{paymentTxnDate}', " +
-	        "            to_jsonb(CAST(:paymentTxnDate AS text)), " +
+	        "            COALESCE(additionaldetail, '{}'::jsonb), " +
+	        "            '{paymentTxnMode}', " +
+	        "            to_jsonb(CAST(:paymentTxnMode AS text)), " +
 	        "            true " +
 	        "        ), " +
 	        "        '{paymentTxnId}', " +
 	        "        to_jsonb(CAST(:paymentTxnId AS text)), " +
 	        "        true " +
 	        "    ) " +
+	        "    || CASE " +
+	        "        WHEN CAST(:paymentTxnDate AS text) IS NOT NULL " +
+	        "        THEN jsonb_build_object('paymentTxnDate', CAST(:paymentTxnDate AS text)) " +
+	        "        ELSE '{}'::jsonb " +
+	        "    END " +
 	        "WHERE bill_id IN (:billIds)";
 	
 //	private static final String INSERT_BILL_FAILURE = "INSERT INTO eg_bill_failure (id, consumer_code, module_name, tenant_id, failure_reason,month, year, from_date, "
