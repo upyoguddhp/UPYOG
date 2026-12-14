@@ -50,8 +50,8 @@ public class DdpInstallationService {
 	private static final String REJECTED = "REJECTED";
 	private static final List<String> ACTIONS = Arrays.asList("REPRINT", "REVALIDATE", "HOLD");
 	private static final int MAX_REASON_LENGTH = 500;
-	private static final int DEFAULT_LIMIT = 10;
-	private static final int MAX_LIMIT = 100;
+	private static final int DEFAULT_LIMIT = 5000;
+	private static final int MAX_LIMIT = 5000;
 
 	@Value("${ddp.installation.roles:DDP_VERIFIER,DDP_SUPERVISOR,GB_VERIFIER}")
 	private List<String> installationRoles;

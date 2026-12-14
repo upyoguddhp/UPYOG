@@ -26,13 +26,15 @@ public class PtOwnerInfo {
 	 */
 	private String propertyOwnerName;
 
-	/**
-	 * Deliberately not read from here: property-services' /property/_search
-	 * overwrites owners[].mobileNumber with egov-user's stored number during
-	 * enrichment, and its search query doesn't even select
-	 * eg_pt_owner.mobile_number. MobileNo for the DDP printing search is
-	 * fetched separately, straight from that column (see
-	 * {@code GarbageAccountRepository.getOwnerMobileNumbersBySystemPropertyIds}).
-	 */
 	private Boolean isPrimaryOwner;
+
+	/**
+	 * property-services' /property/_search overwrites owners[].mobileNumber
+	 * with egov-user's stored number during enrichment rather than reading
+	 * eg_pt_owner.mobile_number directly, so it may not be the owner's own
+	 * number. Most DDP features therefore fetch mobile number separately
+	 * (see {@code GarbageAccountRepository.getOwnerMobileNumbersBySystemPropertyIds}).
+	 * DdpPlateDetailsService reads it from here anyway, by its own choice.
+	 */
+	private String mobileNumber;
 }
