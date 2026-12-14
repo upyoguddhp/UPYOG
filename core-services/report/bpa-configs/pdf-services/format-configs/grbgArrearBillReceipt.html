@@ -121,8 +121,8 @@
          table.main th,
          table.main td {
          border: 1px solid #e5e5e5;
-         padding: 8px;
-         font-size: 13px;
+         padding: 6px;
+         font-size: 12px;
          }
          table.main th {
          background: #f4f4f4;
@@ -220,6 +220,10 @@
 		 .green-highlight {
 		 color: #2E7D32;
 		 font-weight: bold;
+		 }
+       table.main td.payment-status {
+		     overflow-wrap: break-word;
+		     word-wrap: break-word;
 		 }
       </style>
    </head>
@@ -407,7 +411,7 @@
                   <td><span th:text="allGrbgTaxs">NA</span></td>
                   <td><span th:text="allArrears">NA</span></td>
                   <td><span th:text="allInterest">NA</span></td>
-                  <td><span th:text="allPaymentStatuses">NA</span></td>
+                   <td class="payment-status"><span th:text="allPaymentStatuses">NA</span></td>
                   <td><span th:text="allPaymentDates">NA</span></td>
 				      <td><span th:text="allPaymentTxnModes">NA</span></td>
                   <td><span th:text="allGrbgTaxPlusArrear">NA</span></td>
