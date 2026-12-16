@@ -682,6 +682,7 @@ public class PropertySchedulerService {
 						} catch (Exception e) {
 							log.error("SMS tracker creation failed for billId {}", parentBill.getId(), e);
 						}
+						updateAdvanceAdjustedStatus(tracker, billResponse.getBill().get(0), calculateTaxRequest.getRequestInfo());
 						syncTrackerWithBillStatus(tracker, calculateTaxRequest);
 					}
 				} else {
@@ -2250,6 +2251,34 @@ public class PropertySchedulerService {
 	    responseObj.setUpdatedTime(System.currentTimeMillis());
 	    responseObj.setUpdatedBy(request.getRequestInfo().getUserInfo().getUuid());
 	    return responseObj;
+	}
+	
+	private void updateAdvanceAdjustedStatus(PtTaxCalculatorTracker tracker, Bill bill, RequestInfo requestInfo) {
+
+		if (bill == null || tracker == null || Bill.StatusEnum.ACTIVE != bill.getStatus()) {
+			return;
+		}
+
+		if (CollectionUtils.isEmpty(bill.getBillDetails())) {
+			return;
+		}
+
+		boolean isAdvanceAdjusted = bill.getBillDetails().stream()
+				.filter(billDetail -> tracker.getDemandId() != null
+						&& tracker.getDemandId().equals(billDetail.getDemandId()))
+				.filter(billDetail -> !CollectionUtils.isEmpty(billDetail.getBillAccountDetails()))
+				.flatMap(billDetail -> billDetail.getBillAccountDetails().stream()).anyMatch(
+						accountDetail -> accountDetail.getAmount() != null && accountDetail.getAdjustedAmount() != null
+								&& accountDetail.getAdjustedAmount().compareTo(BigDecimal.ZERO) > 0
+								&& accountDetail.getAdjustedAmount().compareTo(accountDetail.getAmount()) < 0);
+
+		if (isAdvanceAdjusted) {
+			tracker.setBillStatus(BillStatus.ADVANCE_ADJUSTED);
+			bill.setStatus(Bill.StatusEnum.ADVANCE_ADJUSTED);
+			PtTaxCalculatorTrackerRequest updateRequest = enrichmentService.enrichTaxCalculatorTrackerUpdateRequest(tracker, requestInfo);
+			propertyService.updatePtTaxCalculatorTracker(updateRequest);
+			billService.updateBill(requestInfo, Collections.singletonList(bill));
+		}
 	}
 
 }
