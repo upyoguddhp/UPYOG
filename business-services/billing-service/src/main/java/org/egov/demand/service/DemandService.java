@@ -596,6 +596,7 @@ public class DemandService {
 
 				DemandDetail creditDetail = DemandDetail.builder()
 						.id(UUID.randomUUID().toString())
+						.demandId(demand.getId())
 						.tenantId(demand.getTenantId())
 						.taxHeadMasterCode(adjustment.getTaxHeadMasterCode())
 						.taxAmount(adjustment.getAmount().negate())
