@@ -33,7 +33,7 @@ public interface CommunityHallBookingRepository {
 	List<java.util.Map<String, Object>> getApprovedSlotsOfHall(String tenantId, String communityHallCode,
 			String hallCode, String excludeBookingId);
 
-	/** Slots other bookings of the hall hold or are about to hold (booked or waiting for payment), not rejected or cancelled. */
+	/** Slots other bookings of the hall hold, at any workflow stage, as long as they are not rejected or cancelled. */
 	List<java.util.Map<String, Object>> getActiveSlotsOfHall(String tenantId, String communityHallCode,
 			String hallCode, String excludeBookingId);
 

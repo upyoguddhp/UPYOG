@@ -32,10 +32,13 @@ public class CommunityHallBookingQueryBuilder {
 
 	private static final String documentDetailsQuery = "select * from public.eg_chb_document_detail  where booking_id in (";
 	
+	// ecsd.status is only advanced by APPROVE/REJECT/CANCEL; a booking sitting in any other workflow
+	// state (submitted, forwarded, sent for payment) still has its original status, so holding the
+	// slot has to be keyed off the booking's applicationstatus, not ecsd.status.
 	private static final String chb_booked_slots = " SELECT ecbd.tenant_id, ecbd.community_hall_code, ecsd.capacity, ecsd.hall_code, ecsd.status,ecsd.booking_date,ecsd.booking_to_date \n"
 			+ "	FROM eg_chb_booking_detail ecbd, eg_chb_slot_detail ecsd\n"
 			+ "where ecbd.booking_id = ecsd.booking_id and ecsd.hall_code= ?\n"
-			+ " and ecsd.status in ('BOOKED', 'PENDING_FOR_PAYMENT')\n";
+			+ " and UPPER(COALESCE(ecbd.applicationstatus, '')) NOT IN ('REJECTED', 'CANCELLED')\n";
 
 	private final String paginationWrapper = "SELECT * FROM " + "(SELECT *, DENSE_RANK() OVER (ORDER BY application_date DESC) offset_ FROM " + "({})"
 			+ " result) result_offset " + "WHERE offset_ > ? AND offset_ <= ?";
@@ -47,12 +50,16 @@ public class CommunityHallBookingQueryBuilder {
 			+ "WHERE ecbd.tenant_id = ? AND ecbd.community_hall_code = ? AND ecsd.hall_code = ? "
 			+ "AND ecbd.booking_id <> ? AND UPPER(ecbd.applicationstatus) = 'APPROVED' AND ecsd.status = 'BOOKED'";
 
-	/** slots that block the hall for others: booked, or held while waiting for payment */
+	/**
+	 * Slots that block the hall for others: any booking not rejected or cancelled, whatever stage of the
+	 * workflow it is at. ecsd.status is not used here: it is only advanced on APPROVE/REJECT/CANCEL, so a
+	 * booking merely submitted, forwarded for approval, or sent back for payment would otherwise be invisible.
+	 */
 	public static final String ACTIVE_SLOTS_OF_HALL_QUERY = "SELECT ecbd.booking_no AS \"bookingNo\", ecsd.booking_date AS \"bookingDate\", "
 			+ "ecsd.booking_to_date AS \"bookingToDate\" FROM eg_chb_booking_detail ecbd "
 			+ "JOIN eg_chb_slot_detail ecsd ON ecsd.booking_id = ecbd.booking_id "
 			+ "WHERE ecbd.tenant_id = ? AND ecbd.community_hall_code = ? AND ecsd.hall_code = ? "
-			+ "AND ecbd.booking_id <> ? AND ecsd.status IN ('BOOKED', 'PENDING_FOR_PAYMENT') "
+			+ "AND ecbd.booking_id <> ? "
 			+ "AND UPPER(COALESCE(ecbd.applicationstatus, '')) NOT IN ('REJECTED', 'CANCELLED')";
 
 	/** one statement, so either every day is claimed or none is; the primary key rejects a day another booking holds */
@@ -60,10 +67,12 @@ public class CommunityHallBookingQueryBuilder {
 			+ "(tenant_id, community_hall_code, hall_code, booking_date, booking_no, created_time) "
 			+ "SELECT ?, ?, ?, d, ?, ? FROM unnest(string_to_array(?, ',')::date[]) AS d";
 
+	// Same reasoning as chb_booked_slots: a slot must be held for as long as its booking is open
+	// (not rejected/cancelled), not only once ecsd.status happens to read BOOKED/PENDING_FOR_PAYMENT.
 	private static final String COMMUNITY_HALL_SLOTS_AVAIALABILITY_QUERY = " SELECT  ecbd.tenant_id, ecbd.community_hall_code, ecsd.capacity, ecsd.hall_code, ecsd.status,ecsd.booking_date,ecsd.booking_to_date \n"
 			+ "	FROM eg_chb_booking_detail ecbd, eg_chb_slot_detail ecsd\n"
 			+ "where ecbd.booking_id = ecsd.booking_id and ecbd.tenant_id= ? and ecbd.community_hall_code = ?\n"
-			+ " and ecsd.status in ('BOOKED', 'PENDING_FOR_PAYMENT') and \n"
+			+ " and UPPER(COALESCE(ecbd.applicationstatus, '')) NOT IN ('REJECTED', 'CANCELLED') and \n"
 			+ "	ecsd.booking_date <= ? and ecsd.booking_to_date >=  ? ";
 		//	+ "	AND ecsd.hall_code in (?)";
 	
