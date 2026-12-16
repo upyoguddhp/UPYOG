@@ -73,9 +73,11 @@ import org.egov.demand.model.DemandCriteria;
 import org.egov.demand.model.DemandDetail;
 import org.egov.demand.model.PaymentBackUpdateAudit;
 import org.egov.demand.model.UpdateBillCriteria;
+import org.egov.demand.paymentadjustment.model.PaymentAdjustment;
 import org.egov.demand.repository.AmendmentRepository;
 import org.egov.demand.repository.BillRepositoryV2;
 import org.egov.demand.repository.DemandRepository;
+import org.egov.demand.repository.PaymentAdjustmentRepository;
 import org.egov.demand.repository.ServiceRequestRepository;
 import org.egov.demand.util.Constants;
 import org.egov.demand.util.DemandEnrichmentUtil;
@@ -123,7 +125,10 @@ public class DemandService {
 	
 	@Autowired
 	private AmendmentRepository amendmentRepository;
-	
+
+	@Autowired
+	private PaymentAdjustmentRepository paymentAdjustmentRepository;
+
 	@Autowired
 	private BillRepositoryV2 billRepoV2;
 	
@@ -159,7 +164,8 @@ public class DemandService {
 		
 		List<AmendmentUpdate> amendmentUpdates = consumeAmendmentIfExists(demands, auditDetail);
 		generateAndSetIdsForNewDemands(demands, auditDetail);
-		
+		List<PaymentAdjustment> consumedPaymentAdjustments = consumePendingPaymentAdjustmentsIfExist(demands, auditDetail);
+
 		demands.forEach(demand -> {
 			if (demand.getMinimumAmountPayable() != null) {
 				demand.setMinimumAmountPayable(demand.getMinimumAmountPayable().setScale(0, RoundingMode.HALF_UP));
@@ -189,6 +195,9 @@ public class DemandService {
 		save(new DemandRequest(requestInfo,demandsToBeCreated));
 		if (!CollectionUtils.isEmpty(amendmentUpdates))
 			amendmentRepository.updateAmendment(amendmentUpdates);
+
+		if (!CollectionUtils.isEmpty(consumedPaymentAdjustments))
+			paymentAdjustmentRepository.markConsumed(consumedPaymentAdjustments);
 
 		if(!CollectionUtils.isEmpty(demandToBeUpdated))
 			update(new DemandRequest(requestInfo,demandToBeUpdated), null);
@@ -555,6 +564,57 @@ public class DemandService {
 		return new ArrayList<>(demandsWithAdvance);
 	}
 	
+	/**
+	 * Consumes any PENDING payment adjustment (legacy-portal credit raised
+	 * before a demand existed for that consumerCode) by adding its credit
+	 * amount as a demand-detail directly on to the matching new demand, before
+	 * it is saved. Returns the adjustments to be marked CONSUMED.
+	 */
+	private List<PaymentAdjustment> consumePendingPaymentAdjustmentsIfExist(List<Demand> demands, AuditDetails auditDetails) {
+
+		List<PaymentAdjustment> consumedAdjustments = new ArrayList<>();
+		Set<String> consumerCodes = demands.stream().map(Demand::getConsumerCode).collect(Collectors.toSet());
+		String tenantId = demands.get(0).getTenantId();
+		String businessService = demands.get(0).getBusinessService();
+
+		List<PaymentAdjustment> pendingAdjustments = paymentAdjustmentRepository
+				.getPendingAdjustments(tenantId, businessService, consumerCodes);
+
+		if (CollectionUtils.isEmpty(pendingAdjustments))
+			return consumedAdjustments;
+
+		Map<String, List<PaymentAdjustment>> adjustmentsByConsumerCode = pendingAdjustments.stream()
+				.collect(Collectors.groupingBy(PaymentAdjustment::getConsumerCode));
+
+		for (Demand demand : demands) {
+
+			List<PaymentAdjustment> adjustmentsForConsumer = adjustmentsByConsumerCode.get(demand.getConsumerCode());
+			if (CollectionUtils.isEmpty(adjustmentsForConsumer))
+				continue;
+
+			for (PaymentAdjustment adjustment : adjustmentsForConsumer) {
+
+				DemandDetail creditDetail = DemandDetail.builder()
+						.id(UUID.randomUUID().toString())
+						.tenantId(demand.getTenantId())
+						.taxHeadMasterCode(adjustment.getTaxHeadMasterCode())
+						.taxAmount(adjustment.getAmount().negate())
+						.collectionAmount(BigDecimal.ZERO)
+						.auditDetails(auditDetails)
+						.build();
+
+				demand.getDemandDetails().add(creditDetail);
+
+				adjustment.setStatus("CONSUMED");
+				adjustment.setDemandId(demand.getId());
+				adjustment.setAuditDetails(auditDetails);
+				consumedAdjustments.add(adjustment);
+			}
+		}
+
+		return consumedAdjustments;
+	}
+
 	/**
 	 * Method to add demand details from amendment if exists in DB
 	 * @param demandRequest

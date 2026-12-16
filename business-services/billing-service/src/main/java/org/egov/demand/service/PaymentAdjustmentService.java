@@ -20,6 +20,7 @@ import org.egov.demand.model.UpdateBillCriteria;
 import org.egov.demand.paymentadjustment.model.PaymentAdjustment;
 import org.egov.demand.paymentadjustment.model.PaymentAdjustmentRequest;
 import org.egov.demand.repository.BillRepositoryV2;
+import org.egov.demand.repository.PaymentAdjustmentRepository;
 import org.egov.demand.util.Util;
 import org.egov.demand.web.contract.DemandRequest;
 import org.egov.tracer.model.CustomException;
@@ -49,7 +50,12 @@ public class PaymentAdjustmentService {
 	private BillRepositoryV2 billRepositoryV2;
 
 	@Autowired
+	private PaymentAdjustmentRepository paymentAdjustmentRepository;
+
+	@Autowired
 	private Util util;
+
+	private static final String SOURCETYPE_LEGACY_PORTAL = "LEGACY_PORTAL";
 
 	/**
 	 * businessService -> the ADVANCE_COLLECTION taxhead used to carry the
@@ -79,11 +85,16 @@ public class PaymentAdjustmentService {
 
 		List<Demand> demands = demandService.getDemands(demandCriteria, requestInfo);
 
-		if (CollectionUtils.isEmpty(demands))
+		if (CollectionUtils.isEmpty(demands)) {
+
+			if (SOURCETYPE_LEGACY_PORTAL.equals(adjustment.getSourceType()))
+				return createPendingAdjustment(adjustment, requestInfo, taxHeadMasterCode);
+
 			throw new CustomException("EG_BS_PAYMENTADJUSTMENT_NO_DEMAND_ERROR",
 					"No outstanding demand found for consumerCode: " + adjustment.getConsumerCode()
 							+ " and businessService: " + adjustment.getBusinessService()
 							+ ", a payment adjustment cannot be applied without an outstanding demand");
+		}
 
 		if (demands.size() > 1)
 			Collections.sort(demands, Comparator.comparing(Demand::getTaxPeriodFrom)
@@ -125,7 +136,30 @@ public class PaymentAdjustmentService {
 		adjustment.setId(UUID.randomUUID().toString());
 		adjustment.setDemandId(demand.getId());
 		adjustment.setTaxHeadMasterCode(taxHeadMasterCode);
+		adjustment.setStatus("APPLIED");
 		adjustment.setAuditDetails(auditDetails);
+
+		return adjustment;
+	}
+
+	/**
+	 * Raised against a consumerCode with no open demand yet - typically a
+	 * legacy-portal balance identified before the first bill is generated in
+	 * the new system. Persisted as PENDING; it is consumed automatically as a
+	 * credit line on the next demand created for this consumerCode (see
+	 * {@code DemandService.create}).
+	 */
+	private PaymentAdjustment createPendingAdjustment(PaymentAdjustment adjustment, RequestInfo requestInfo,
+			String taxHeadMasterCode) {
+
+		AuditDetails auditDetails = util.getAuditDetail(requestInfo);
+
+		adjustment.setId(UUID.randomUUID().toString());
+		adjustment.setTaxHeadMasterCode(taxHeadMasterCode);
+		adjustment.setStatus("PENDING");
+		adjustment.setAuditDetails(auditDetails);
+
+		paymentAdjustmentRepository.savePendingAdjustment(adjustment);
 
 		return adjustment;
 	}

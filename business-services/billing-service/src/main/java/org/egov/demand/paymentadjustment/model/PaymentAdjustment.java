@@ -67,6 +67,16 @@ public class PaymentAdjustment {
 	@JsonProperty("taxHeadMasterCode")
 	private String taxHeadMasterCode;
 
+	/**
+	 * APPLIED - adjusted against an already-existing demand immediately.
+	 * PENDING - no open demand existed yet (e.g. a legacy-portal credit raised
+	 * before the first bill is generated in the new system); held here and
+	 * applied automatically as a credit line on the next demand created for
+	 * this consumerCode.
+	 */
+	@JsonProperty("status")
+	private String status;
+
 	@JsonProperty("auditDetails")
 	private AuditDetails auditDetails;
 }
