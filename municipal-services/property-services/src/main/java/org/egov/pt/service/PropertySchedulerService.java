@@ -29,6 +29,8 @@ import javax.validation.Valid;
 import org.apache.commons.lang3.StringUtils;
 import org.egov.mdms.model.MdmsResponse;
 import org.egov.pt.config.PropertyConfiguration;
+import org.egov.pt.models.ApplicationTaxCalculationDetail;
+import org.egov.pt.models.CalculateTaxByApplicationResponse;
 import org.egov.pt.models.CalculateTaxRequest;
 import org.egov.pt.models.CalculateTaxResponse;
 import org.egov.pt.models.CalculateTaxPreviewResponse;
@@ -716,7 +718,375 @@ public class PropertySchedulerService {
 
 		return CalculateTaxResponse.builder().taxCalculatorTrackers(taxCalculatorTrackers).message(message).build();
 	}
-	
+
+	/**
+	 * Pure calculation only: no demand, no bill, no tracker row is created or
+	 * persisted here. Caller is responsible for saving the result themselves.
+	 */
+	public CalculateTaxByApplicationResponse calculateTaxByApplicationNumber(CalculateTaxRequest calculateTaxRequest) {
+
+		if (CollectionUtils.isEmpty(calculateTaxRequest.getPropertyIds())) {
+			throw new CustomException("EG_PT_TAX_CALC_ERROR", "propertyIds is required for this endpoint");
+		}
+
+		JsonNode ulbModules = null;
+		JsonNode propertyTaxRateModules = null;
+		JsonNode zones = null;
+		JsonNode buildingStructures = null;
+		JsonNode buildingEstablishmentYears = null;
+		JsonNode buildingPurposes = null;
+		JsonNode buildingUses = null;
+		JsonNode overAllRebatePercentages = null;
+		JsonNode propertyTaxRates = null;
+		JsonNode propertyTaxLandRates = null;
+
+		BigDecimal days = calculateDays(calculateTaxRequest);
+
+		Map<String, Set<String>> errorMap = new HashMap<>();
+
+		MdmsResponse mdmsResponse = mdmsService.getMdmsData(calculateTaxRequest.getRequestInfo(), null);
+
+		if (mdmsResponse != null && mdmsResponse.getMdmsRes() != null
+				&& mdmsResponse.getMdmsRes().get(PTConstants.MDMS_MODULE_ULBS) != null) {
+
+			ulbModules = objectMapper.valueToTree(mdmsResponse.getMdmsRes().get(PTConstants.MDMS_MODULE_ULBS));
+			propertyTaxRateModules = objectMapper
+					.valueToTree(mdmsResponse.getMdmsRes().get(PTConstants.MDMS_MODULE_PROPERTYTAXRATE));
+
+			zones = objectMapper.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_ZONES));
+			buildingStructures = objectMapper
+					.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_BUILDINGSTRUCTURE));
+			buildingEstablishmentYears = objectMapper
+					.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_BUILDINGESTABLISHMENTYEAR));
+			buildingPurposes = objectMapper
+					.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_BUILDINGPURPOSE));
+			buildingUses = objectMapper.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_BUILDINGUSE));
+			overAllRebatePercentages = objectMapper
+					.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_OVERALLREBATE));
+			propertyTaxRates = objectMapper
+					.valueToTree(propertyTaxRateModules.get(PTConstants.MDMS_MASTER_DETAILS_PROPERTYTAXRATE));
+			propertyTaxLandRates = objectMapper
+					.valueToTree(ulbModules.get(PTConstants.MDMS_MASTER_DETAILS_PROPERTYTAXRATE_LAND));
+		}
+
+		List<Property> properties = getProperties(calculateTaxRequest);
+
+		List<ApplicationTaxCalculationDetail> calculationDetails = new ArrayList<>();
+
+		for (Property property : properties) {
+
+			if (!Boolean.TRUE.equals(property.getIsBilling())) {
+				log.info("Skipping tax calculation for property {} as isBilling={}", property.getPropertyId(),
+						property.getIsBilling());
+				continue;
+			}
+
+			ArrayNode trackeradditionalDetails = buildUnitTaxCalculationNodes(property, zones, buildingStructures,
+					buildingEstablishmentYears, buildingPurposes, buildingUses, overAllRebatePercentages,
+					propertyTaxRates, propertyTaxLandRates, days, errorMap);
+
+			calculationDetails.add(ApplicationTaxCalculationDetail.builder()
+					.applicationNumber(property.getPropertyId()).additionalDetails(trackeradditionalDetails)
+					.build());
+		}
+
+		String message = calculationDetails.isEmpty()
+				? "No calculation could be performed for the given propertyIds"
+				: "Tax calculated for " + calculationDetails.size()
+						+ " Property Id(s). No bill or demand was generated; save the result yourself.";
+
+		return CalculateTaxByApplicationResponse.builder().calculationDetails(calculationDetails).message(message)
+				.build();
+	}
+
+	/**
+	 * Exact copy of the per-unit breakdown logic inside {@link #calculateTax},
+	 * kept separate on purpose: calculateTax() must stay untouched, and this
+	 * path must never create a demand/bill or save a tracker row.
+	 */
+	private ArrayNode buildUnitTaxCalculationNodes(Property property, JsonNode zones, JsonNode buildingStructures,
+			JsonNode buildingEstablishmentYears, JsonNode buildingPurposes, JsonNode buildingUses,
+			JsonNode overAllRebatePercentages, JsonNode propertyTaxRates, JsonNode propertyTaxLandRates,
+			BigDecimal days, Map<String, Set<String>> errorMap) {
+
+		ArrayNode trackeradditionalDetails = objectMapper.createArrayNode();
+		BigDecimal totalPropertyTax = BigDecimal.ZERO;
+		String ulbName = property.getTenantId().split("\\.")[1];
+		JsonNode addressAdditionalDetails = objectMapper.valueToTree(property.getAddress().getAdditionalDetails());
+
+		for (Unit unit : property.getUnits()) {
+			BigDecimal totalRateableValue = BigDecimal.ZERO;
+			BigDecimal upto100RateableValue = BigDecimal.ZERO;
+			BigDecimal above100RateableValue = BigDecimal.ZERO;
+			BigDecimal netRateableValue = BigDecimal.ZERO;
+			BigDecimal netUpto100RateableValue = BigDecimal.ZERO;
+			BigDecimal netAbove100RateableValue = BigDecimal.ZERO;
+			BigDecimal structuralFactor = null;
+			BigDecimal ageFactor = null;
+			BigDecimal occupancyFactor = null;
+			BigDecimal useFactor = null;
+			BigDecimal locationFactor = null;
+			BigDecimal oAndMRebateAmount = BigDecimal.ZERO;
+			BigDecimal oAndMRebateUpto100Amount = BigDecimal.ZERO;
+			BigDecimal oAndMRebateAbove100Amount = BigDecimal.ZERO;
+			BigDecimal oAndMRebatePercentage = null;
+			BigDecimal propertyTaxRatePercentage = null;
+			BigDecimal propertyTaxLandRatePercentage = null;
+			BigDecimal propertyTax = BigDecimal.ZERO;
+			BigDecimal propertyTaxUpto100 = BigDecimal.ZERO;
+			BigDecimal propertyTaxAbove100 = BigDecimal.ZERO;
+
+			Set<String> errorSet = new HashSet<>();
+			JsonNode unitAdditionalDetails = objectMapper.valueToTree(unit.getAdditionalDetails());
+
+			// Populate factors from MDMS
+			for (JsonNode buildingStructure : objectMapper.valueToTree(buildingStructures)) {
+				if (ulbName.equalsIgnoreCase(buildingStructure.get("ulbName").asText())
+						&& buildingStructure.get("structureType").asText()
+								.equalsIgnoreCase(unitAdditionalDetails.get("propBuildingType").asText())) {
+					structuralFactor = new BigDecimal(buildingStructure.get("rate").asText());
+				}
+			}
+			for (JsonNode buildingEstablishmentYear : objectMapper.valueToTree(buildingEstablishmentYears)) {
+				if (ulbName.equalsIgnoreCase(buildingEstablishmentYear.get("ulbName").asText())
+						&& buildingEstablishmentYear.get("yearRange").asText().equalsIgnoreCase(
+								ulbName + "." + unitAdditionalDetails.get("propYearOfCons").asText())) {
+					ageFactor = new BigDecimal(buildingEstablishmentYear.get("rate").asText());
+				}
+			}
+			for (JsonNode buildingPurpose : objectMapper.valueToTree(buildingPurposes)) {
+				if (ulbName.equalsIgnoreCase(buildingPurpose.get("ulbName").asText())
+						&& buildingPurpose.get("purposeName").asText()
+								.equalsIgnoreCase(unitAdditionalDetails.get("propType").asText() + "." + ulbName)) {
+					occupancyFactor = new BigDecimal(buildingPurpose.get("rate").asText());
+				}
+			}
+			for (JsonNode buildingUse : objectMapper.valueToTree(buildingUses)) {
+				if (ulbName.equalsIgnoreCase(buildingUse.get("ulbName").asText())
+						&& buildingUse.get("useOfBuilding").asText().equalsIgnoreCase(
+								ulbName + "." + unitAdditionalDetails.get("useOfBuilding").asText())) {
+					useFactor = new BigDecimal(buildingUse.get("rate").asText());
+				}
+			}
+			for (JsonNode zone : objectMapper.valueToTree(zones)) {
+				if (ulbName.equalsIgnoreCase(zone.get("ulbName").asText()) && addressAdditionalDetails.get("zone")
+						.asText().equalsIgnoreCase(zone.get("zoneName").asText())) {
+					locationFactor = new BigDecimal(zone.get("propertyRate").asText());
+				}
+			}
+			for (JsonNode overAllRebatePercentage : objectMapper.valueToTree(overAllRebatePercentages)) {
+				if (ulbName.equalsIgnoreCase(overAllRebatePercentage.get("ulbName").asText())) {
+					oAndMRebatePercentage = new BigDecimal(overAllRebatePercentage.get("rate").asText());
+				}
+			}
+
+			// Validate factors
+			if (structuralFactor == null && !property.getPropertyType().equalsIgnoreCase("VACANT"))
+				errorSet.add(PTConstants.MDMS_MASTER_DETAILS_BUILDINGSTRUCTURE + " (F2) is missing in mdms");
+			if (ageFactor == null && !property.getPropertyType().equalsIgnoreCase("VACANT"))
+				errorSet.add(PTConstants.MDMS_MASTER_DETAILS_BUILDINGESTABLISHMENTYEAR + " (F3) is missing in mdms");
+			if (occupancyFactor == null && !property.getPropertyType().equalsIgnoreCase("VACANT"))
+				errorSet.add(PTConstants.MDMS_MASTER_DETAILS_BUILDINGPURPOSE + " (F4) is missing in mdms");
+			if (useFactor == null && !property.getPropertyType().equalsIgnoreCase("VACANT"))
+				errorSet.add(PTConstants.MDMS_MASTER_DETAILS_BUILDINGUSE + " (F5) is missing in mdms");
+			if (locationFactor == null)
+				errorSet.add(PTConstants.MDMS_MASTER_DETAILS_ZONES + " (F1) is missing in mdms");
+			if (oAndMRebatePercentage == null)
+				errorSet.add(PTConstants.MDMS_MASTER_DETAILS_OVERALLREBATE + " is missing in mdms");
+
+			BigDecimal unitPropertyArea = new BigDecimal(unitAdditionalDetails.get("propArea").asText());
+			BigDecimal newAreaunitPropertyArea = unitPropertyArea;
+			newAreaunitPropertyArea = unitPropertyArea.subtract(BigDecimal.valueOf(100));
+
+			boolean isShimlaAreaAbove100 = unitPropertyArea.compareTo(BigDecimal.valueOf(100)) > 0
+					&& ulbName.equalsIgnoreCase("Shimla")
+					&& unitAdditionalDetails.get("propType").asText().equalsIgnoreCase("Self Residential")
+					&& unitAdditionalDetails.get("useOfBuilding").asText().equalsIgnoreCase("Residential");
+
+			// Calculate totalRateableValue
+			if (structuralFactor != null && ageFactor != null && occupancyFactor != null && useFactor != null
+					&& locationFactor != null && property.getPropertyType().equalsIgnoreCase("BUILTUP")) {
+
+				if (isShimlaAreaAbove100) {
+
+					upto100RateableValue = BigDecimal.valueOf(100).multiply(structuralFactor).multiply(ageFactor)
+							.multiply(occupancyFactor).multiply(useFactor).multiply(locationFactor);
+
+					above100RateableValue = newAreaunitPropertyArea.multiply(structuralFactor).multiply(ageFactor)
+							.multiply(occupancyFactor).multiply(useFactor).multiply(locationFactor);
+
+				} else {
+
+					totalRateableValue = new BigDecimal(unitAdditionalDetails.get("propArea").asText())
+							.multiply(structuralFactor).multiply(ageFactor).multiply(occupancyFactor)
+							.multiply(useFactor).multiply(locationFactor);
+				}
+
+			} else if (property.getPropertyType().equalsIgnoreCase("VACANT") && locationFactor != null) {
+				totalRateableValue = new BigDecimal(unitAdditionalDetails.get("propArea").asText())
+						.multiply(locationFactor);
+			} else {
+				errorSet.add("PropertyType issue factor value is missing in mdms");
+			}
+
+			boolean isShimlaPlotOfLand = "Shimla".equalsIgnoreCase(ulbName) && (("PLOT OF LAND"
+					.equalsIgnoreCase(unitAdditionalDetails.get("propType").asText())
+					|| "RCC FRAME STRUCTURE".equalsIgnoreCase(unitAdditionalDetails.get("propType").asText()))
+					&& ("VACANT".equalsIgnoreCase(unitAdditionalDetails.get("useOfBuilding").asText())
+							|| "PLOT OF LAND".equalsIgnoreCase(unitAdditionalDetails.get("useOfBuilding").asText())
+							|| "RCC FRAME STRUCTURE AND LANTER"
+									.equalsIgnoreCase(unitAdditionalDetails.get("useOfBuilding").asText())
+							|| "PLOT".equalsIgnoreCase(unitAdditionalDetails.get("useOfBuilding").asText())));
+
+			// Net rateable value after rebate
+			if (isShimlaPlotOfLand) {
+				netRateableValue = totalRateableValue;
+				oAndMRebatePercentage = BigDecimal.ZERO;
+			} else if (!BigDecimal.ZERO.equals(totalRateableValue) && oAndMRebatePercentage != null
+					|| ((oAndMRebateUpto100Amount != null && netUpto100RateableValue != null)
+							&& (oAndMRebateAbove100Amount != null && netAbove100RateableValue != null))) {
+				if (isShimlaAreaAbove100) {
+
+					oAndMRebateUpto100Amount = upto100RateableValue
+							.multiply(oAndMRebatePercentage.divide(BigDecimal.valueOf(100)));
+					netUpto100RateableValue = upto100RateableValue.subtract(oAndMRebateUpto100Amount);
+
+					oAndMRebateAbove100Amount = above100RateableValue
+							.multiply(oAndMRebatePercentage.divide(BigDecimal.valueOf(100)));
+					netAbove100RateableValue = above100RateableValue.subtract(oAndMRebateAbove100Amount);
+
+				} else {
+					oAndMRebateAmount = totalRateableValue
+							.multiply(oAndMRebatePercentage.divide(BigDecimal.valueOf(100)));
+					netRateableValue = totalRateableValue.subtract(oAndMRebateAmount);
+				}
+			}
+
+			BigDecimal rateUpto100 = BigDecimal.ZERO;
+			BigDecimal rateAbove100 = BigDecimal.ZERO;
+
+			// Find property tax rate
+			for (JsonNode propertyTaxRate : propertyTaxRates) {
+				if (ulbName.equalsIgnoreCase(propertyTaxRate.get("ulbName").asText())
+						&& addressAdditionalDetails.get("zone").asText().equalsIgnoreCase(
+								propertyTaxRate.get("zoneName").asText().replaceFirst(ulbName + ".", ""))
+						&& propertyTaxRate.get("purposeName").asText()
+								.equalsIgnoreCase(unitAdditionalDetails.get("propType").asText() + "." + ulbName)
+						&& propertyTaxRate.get("useOfBuilding").asText().equalsIgnoreCase(
+								ulbName + "." + unitAdditionalDetails.get("useOfBuilding").asText())) {
+
+					String propertyAreaString = propertyTaxRate.get("propertyArea").asText();
+
+					if (isShimlaAreaAbove100) {
+
+						if (isAreaWithinRange(propertyAreaString, BigDecimal.valueOf(100))) {
+							rateUpto100 = new BigDecimal(propertyTaxRate.get("rate").asText());
+						}
+
+						if (isAreaWithinRange(propertyAreaString, unitPropertyArea)) {
+							rateAbove100 = new BigDecimal(propertyTaxRate.get("rate").asText());
+						}
+					} else {
+						if (isAreaWithinRange(propertyAreaString, unitPropertyArea)) {
+							propertyTaxRatePercentage = new BigDecimal(propertyTaxRate.get("rate").asText());
+						}
+
+					}
+				}
+			}
+
+			for (JsonNode propertyTaxLandRate : propertyTaxLandRates) {
+				if (ulbName.equalsIgnoreCase(propertyTaxLandRate.get("ulbName").asText())
+						&& addressAdditionalDetails.get("zone").asText().equalsIgnoreCase(
+								propertyTaxLandRate.get("zone").asText().replaceFirst(ulbName + ".", ""))) {
+
+					propertyTaxLandRatePercentage = new BigDecimal(propertyTaxLandRate.get("rate").asText());
+
+				}
+			}
+
+			if ((!BigDecimal.ZERO.equals(netRateableValue)
+					|| !BigDecimal.ZERO.equals(netUpto100RateableValue) && !BigDecimal.ZERO.equals(netAbove100RateableValue))
+					&& (propertyTaxRatePercentage != null || (rateUpto100 != null && rateAbove100 != null))
+					&& !property.getPropertyType().equalsIgnoreCase("VACANT")) {
+
+				// Case 1: NOT VACANT
+				if (isShimlaAreaAbove100) {
+
+					propertyTaxUpto100 = netUpto100RateableValue.multiply(rateUpto100.divide(BigDecimal.valueOf(100)));
+
+					propertyTaxAbove100 = netAbove100RateableValue
+							.multiply(rateAbove100.divide(BigDecimal.valueOf(100)));
+
+					propertyTax = propertyTaxUpto100.add(propertyTaxAbove100);
+
+				} else {
+
+					propertyTax = netRateableValue.multiply(propertyTaxRatePercentage.divide(BigDecimal.valueOf(100)));
+				}
+
+			} else if (!BigDecimal.ZERO.equals(netRateableValue) && propertyTaxLandRatePercentage != null
+					&& property.getPropertyType().equalsIgnoreCase("VACANT")) {
+
+				// Case 2: VACANT
+				propertyTax = netRateableValue.multiply(propertyTaxLandRatePercentage.divide(BigDecimal.valueOf(100)));
+
+			} else {
+				// Common error for both cases
+				if (property.getPropertyType().equalsIgnoreCase("VACANT")) {
+					errorSet.add(PTConstants.MDMS_MASTER_DETAILS_PROPERTYTAXRATE_LAND + " is missing in mdms");
+				} else {
+					errorSet.add(PTConstants.MDMS_MASTER_DETAILS_PROPERTYTAXRATE + " is missing in mdms");
+				}
+			}
+
+			if (!BigDecimal.ZERO.equals(propertyTax)) {
+				totalPropertyTax = totalPropertyTax.add(propertyTax);
+			}
+
+			if (BigDecimal.ZERO.equals(totalPropertyTax)) {
+				errorSet.add("Calculated tax is " + totalPropertyTax);
+			}
+
+			if (!CollectionUtils.isEmpty(errorSet)) {
+				errorMap.put(property.getPropertyId(), errorSet);
+			} else {
+				// Add details for tracker
+				BigDecimal taxPerDay = propertyTax.divide(BigDecimal.valueOf(365), 6, RoundingMode.HALF_UP);
+				BigDecimal propertyTaxGenerated = taxPerDay.multiply(days);
+				ObjectNode node = objectMapper.createObjectNode();
+
+				node.put("propertyType", property.getPropertyType())
+						.put(PTConstants.MDMS_MASTER_DETAILS_ZONES + "(f1)",
+								locationFactor != null ? locationFactor.doubleValue() : 0)
+						.put(PTConstants.MDMS_MASTER_DETAILS_OVERALLREBATE,
+								oAndMRebatePercentage != null ? oAndMRebatePercentage.doubleValue() : 0)
+						.put(PTConstants.MDMS_MASTER_DETAILS_PROPERTYTAXRATE,
+								propertyTaxRatePercentage != null ? propertyTaxRatePercentage.doubleValue() : 0)
+						.put("netRateableValue", netRateableValue.doubleValue())
+						.put("propertyArea", unitAdditionalDetails.get("propArea").asText())
+						.put("propertyTaxCalculated", propertyTax.doubleValue())
+						.put("propertyTaxGenerated", propertyTaxGenerated.doubleValue())
+						.put("days", days.doubleValue()).put("unitId", unit.getId());
+
+				if (property.getPropertyType().equalsIgnoreCase("BUILTUP")) {
+					node.put(PTConstants.MDMS_MASTER_DETAILS_BUILDINGSTRUCTURE + "(f2)",
+							structuralFactor != null ? structuralFactor.doubleValue() : 0)
+							.put(PTConstants.MDMS_MASTER_DETAILS_BUILDINGESTABLISHMENTYEAR + "(f3)",
+									ageFactor != null ? ageFactor.doubleValue() : 0)
+							.put(PTConstants.MDMS_MASTER_DETAILS_BUILDINGPURPOSE + "(f4)",
+									occupancyFactor != null ? occupancyFactor.doubleValue() : 0)
+							.put(PTConstants.MDMS_MASTER_DETAILS_BUILDINGUSE + "(f5)",
+									useFactor != null ? useFactor.doubleValue() : 0);
+				}
+
+				trackeradditionalDetails.add(node);
+			}
+		}
+
+		return trackeradditionalDetails;
+	}
+
 	private boolean validateExistingBillOverlap(CalculateTaxRequest calculateTaxRequest, Property property,
 			Map<String, List<PtTaxCalculatorTracker>> trackerMap) {
 
@@ -1275,7 +1645,8 @@ public class PropertySchedulerService {
 		Set<String> wardNumbers = calculateTaxRequest.getWardNumbers();
 		Set<String> mobileNumbers = calculateTaxRequest.getMobileNumbers();
 
-		String tenantId = calculateTaxRequest.getUlbNames().stream().findFirst().map(ulb -> "hp." + ulb).orElse(null);
+		String tenantId = CollectionUtils.isEmpty(ulbNames) ? null
+				: ulbNames.stream().findFirst().map(ulb -> "hp." + ulb).orElse(null);
 
 		PropertyCriteria propertyCriteria = PropertyCriteria.builder().isSchedulerCall(true).tenantId(tenantId)
 				.status(Collections.singleton(Status.APPROVED)).propertyIds(calculateTaxRequest.getPropertyIds())

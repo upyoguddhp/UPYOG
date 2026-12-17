@@ -62,6 +62,12 @@ public class PropertySchedulerController {
 		return ResponseEntity.ok(service.calculateTax(calculateTaxRequest));
 	}
 	
+	@PostMapping("/tax-calculator/by-application")
+	public ResponseEntity<?> taxCalculatorByApplication(@RequestBody CalculateTaxRequest calculateTaxRequest) {
+
+		return ResponseEntity.ok(service.calculateTaxByApplicationNumber(calculateTaxRequest));
+	}
+
 	@PostMapping("/tax-calculator/preview")
 	public ResponseEntity<List<CalculateTaxPreviewResponse>> taxCalculatorPreview(
 	        @RequestBody CalculateTaxRequest calculateTaxRequest) {
