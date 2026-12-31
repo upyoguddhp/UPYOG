@@ -26,6 +26,7 @@ import org.egov.digitaldoorplate.util.DdpConstants;
 import org.egov.digitaldoorplate.util.ResponseInfoFactory;
 import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -55,6 +56,10 @@ public class DoorPlateService {
 
 	@Autowired
 	private ResponseInfoFactory responseInfoFactory;
+
+	/** MDMS role codes (see DdpDashboardService) that identify a ULB official, as they appear in UserInfo.roles. */
+	@Value("${ddp.dashboard.role.ulb}")
+	private String ulbRoles;
 
 	/**
 	 * Stage 1 (ULB official): records that the QR code has been generated
@@ -468,10 +473,54 @@ public class DoorPlateService {
 	public org.egov.digitaldoorplate.model.DdpStatusCountResponse getDdpStatusCounts(
 			org.egov.digitaldoorplate.model.DdpStatusCountRequest request) {
 		validateUserInfo(request.getRequestInfo());
-		org.egov.digitaldoorplate.model.DdpStatusCountResponse response = doorPlateRepository
-				.getDdpStatusCounts(request.getUlb());
+		String ulb = resolveStatusCountUlb(request.getRequestInfo(), request.getUlb());
+		org.egov.digitaldoorplate.model.DdpStatusCountResponse response = doorPlateRepository.getDdpStatusCounts(ulb);
 		response.setResponseInfo(
 				responseInfoFactory.createResponseInfoFromRequestInfo(request.getRequestInfo(), true));
 		return response;
+	}
+
+	/**
+	 * A vendor (or any non-ULB role) sees counts for whatever ulb was
+	 * requested, including none at all (global counts) - vendors print for
+	 * every ULB, so no filter is required. A ULB official can only ever see
+	 * their own ULB: the requested ulb is honored only if it's one they hold
+	 * a role in, otherwise it's overridden with their own ULB.
+	 */
+	private String resolveStatusCountUlb(org.egov.common.contract.request.RequestInfo requestInfo,
+			String requestedUlb) {
+		org.egov.common.contract.request.User user = requestInfo.getUserInfo();
+		if (!isUlbUser(user)) {
+			return requestedUlb;
+		}
+		java.util.Set<String> ownUlbs = ulbTenantsOf(user);
+		if (ownUlbs.isEmpty()) {
+			throw new CustomException("UNAUTHORIZED", "No ULB is assigned to this user.");
+		}
+		return ownUlbs.contains(requestedUlb) ? requestedUlb : ownUlbs.iterator().next();
+	}
+
+	private boolean isUlbUser(org.egov.common.contract.request.User user) {
+		if (null == user || CollectionUtils.isEmpty(user.getRoles())) {
+			return false;
+		}
+		java.util.Set<String> allowedRoles = java.util.Arrays.stream(ulbRoles.split(",")).map(String::trim)
+				.collect(Collectors.toSet());
+		return user.getRoles().stream().map(Role::getCode).filter(StringUtils::isNotEmpty)
+				.anyMatch(allowedRoles::contains);
+	}
+
+	/** ULB (not state-level) tenant ids this user holds a role in, e.g. "hp.shimla" but not "hp". */
+	private java.util.Set<String> ulbTenantsOf(org.egov.common.contract.request.User user) {
+		java.util.Set<String> tenants = new java.util.LinkedHashSet<>();
+		if (isUlbTenant(user.getTenantId())) {
+			tenants.add(user.getTenantId());
+		}
+		user.getRoles().stream().map(Role::getTenantId).filter(this::isUlbTenant).forEach(tenants::add);
+		return tenants;
+	}
+
+	private boolean isUlbTenant(String tenantId) {
+		return StringUtils.isNotEmpty(tenantId) && tenantId.contains(".");
 	}
 }

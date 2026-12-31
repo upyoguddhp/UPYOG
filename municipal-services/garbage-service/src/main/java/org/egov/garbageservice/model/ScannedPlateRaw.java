@@ -15,6 +15,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ScannedPlateRaw {
 
+	/** eg_grbg_account.uuid - the garbage account's own identity key. */
+	private String garbageUuid;
+
 	private String tenantId;
 
 	private String systemPropertyId;
@@ -24,4 +27,10 @@ public class ScannedPlateRaw {
 	 * back to system_property_id when that's empty.
 	 */
 	private String propertyId;
+
+	/**
+	 * ULB-side outcome of the plate after dispatch: VERIFIED, REJECTED, or
+	 * PENDING when the ULB has not acted on it yet.
+	 */
+	private String ulbVerificationStatus;
 }

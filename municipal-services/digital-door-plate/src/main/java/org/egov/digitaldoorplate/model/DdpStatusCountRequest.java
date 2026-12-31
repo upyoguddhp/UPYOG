@@ -19,8 +19,13 @@ public class DdpStatusCountRequest {
 	private RequestInfo requestInfo;
 
 	/**
-	 * Optional: when set, the dispatch-batch counts are restricted to
-	 * eg_grbg_ddp_dispatch rows for this ULB.
+	 * Optional for a vendor (or any other non-ULB role): when set, every
+	 * count is restricted to this ULB - plate counts via
+	 * eg_grbg_account.tenant_id, dispatch-batch counts via
+	 * eg_grbg_ddp_dispatch.ulb; left unset, counts are global. For a ULB
+	 * official (DoorPlateService#isUlbUser), this is always overridden with
+	 * their own ULB - they can never see another ULB's counts regardless of
+	 * what is sent here.
 	 */
 	private String ulb;
 }

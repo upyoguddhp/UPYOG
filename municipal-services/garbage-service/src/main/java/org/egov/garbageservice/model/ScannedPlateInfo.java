@@ -19,6 +19,9 @@ import lombok.NoArgsConstructor;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ScannedPlateInfo {
 
+	@JsonProperty("garbageUuid")
+	private String garbageUuid;
+
 	@JsonProperty("ownerName")
 	private String ownerName;
 
@@ -27,4 +30,11 @@ public class ScannedPlateInfo {
 
 	@JsonProperty("propertyID")
 	private String propertyId;
+
+	/**
+	 * ULB-side outcome of the plate after dispatch: VERIFIED, REJECTED, or
+	 * PENDING when the ULB has not acted on it yet.
+	 */
+	@JsonProperty("ulbVerificationStatus")
+	private String ulbVerificationStatus;
 }

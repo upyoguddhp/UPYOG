@@ -41,6 +41,11 @@ public class DdpInstallationRepository {
 	private static final String REQUIRE_DATA_VERIFICATION = "UPDATE eg_grbg_account SET ddp_verified = false "
 			+ "WHERE uuid = :uuid AND tenant_id = :tenantId";
 
+	/**
+	 * Every ULB-verified, dispatched plate of the tenant, regardless of
+	 * installation_done - installed/rejected plates stay in this list (with
+	 * their status) instead of disappearing once acted on.
+	 */
 	private static final String PENDING_FROM = " FROM eg_grbg_account_ddp d "
 			+ "JOIN eg_grbg_account acc ON acc.uuid = d.garbage_account_uuid "
 			+ "LEFT JOIN LATERAL (SELECT a.address1, a.address2, a.ward_name FROM eg_grbg_address a "
@@ -48,14 +53,21 @@ public class DdpInstallationRepository {
 			+ "LEFT JOIN LATERAL (SELECT p.application_no FROM eg_grbg_application p "
 			+ "WHERE p.garbage_id = acc.garbage_id LIMIT 1) app ON true "
 			+ "WHERE acc.tenant_id = :tenantId AND COALESCE(acc.is_active, true) "
-			+ "AND COALESCE(d.ddp_dispatched, false) AND UPPER(COALESCE(d.ulb_verification_status, '')) = 'VERIFIED' "
-			+ "AND NOT COALESCE(d.installation_done, false)";
+			+ "AND COALESCE(d.ddp_dispatched, false) AND UPPER(COALESCE(d.ulb_verification_status, '')) = 'VERIFIED'";
 
+	/**
+	 * owner_name, address and ward are not selected here - eg_grbg_account.name
+	 * and eg_grbg_address are not necessarily the property's; all three are
+	 * enriched from property-services by system_property_id in
+	 * DdpInstallationService#enrichFromProperty. ad/eg_grbg_address stays
+	 * joined only to drive the ward filter/search below, which must run in
+	 * SQL against the paginated set, before any property-services call.
+	 */
 	private static final String PENDING_COLUMNS = "SELECT acc.uuid AS uuid, CAST(acc.garbage_id AS VARCHAR) AS garbage_id, "
-			+ "COALESCE(acc.property_id, acc.system_property_id) AS property_id, app.application_no AS application_no, acc.name AS owner_name, "
-			+ "CONCAT_WS(', ', NULLIF(ad.address1, ''), NULLIF(ad.address2, '')) AS address, ad.ward_name AS ward, "
-			+ "d.batch_no, d.installation_status, d.installation_date, d.installation_rejection_reason, "
-			+ "d.installation_rejection_action";
+			+ "COALESCE(acc.property_id, acc.system_property_id) AS property_id, acc.system_property_id AS system_property_id, "
+			+ "app.application_no AS application_no, "
+			+ "d.batch_no, COALESCE(UPPER(d.installation_status), 'PENDING') AS installation_status, "
+			+ "d.installation_date, d.installation_rejection_reason, d.installation_rejection_action";
 
 	@Autowired
 	private NamedParameterJdbcTemplate namedParameterJdbcTemplate;

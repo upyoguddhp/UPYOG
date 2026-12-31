@@ -72,8 +72,9 @@ public class DoorPlateController {
 	}
 
 	/**
-	 * Counts of DDP plates per workflow status (ready for printing, print
-	 * verified, dispatched, vendor-rejected, installed) from eg_grbg_account_ddp.
+	 * Counts of DDP plates per workflow status (ready for printing, vendor
+	 * print-verified/rejected, dispatched, ULB-verified/rejected, installed)
+	 * from eg_grbg_account_ddp, optionally scoped to one ULB.
 	 */
 	@PostMapping("/_ddpStatusCount")
 	public ResponseEntity<org.egov.digitaldoorplate.model.DdpStatusCountResponse> ddpStatusCount(

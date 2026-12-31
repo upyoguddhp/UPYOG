@@ -178,7 +178,7 @@ public class BillServicev2 {
 	private static List<String> ownerPlainRequestFieldsList;
 	
 	
-	private List<String> ADVANCE_ALLOWED_BUSINESS_SERVICES=Arrays.asList("WS","SW");
+	private List<String> ADVANCE_ALLOWED_BUSINESS_SERVICES=Arrays.asList("WS","SW","GB");
 	
 	/**
 	 * Cancell bill operation can be carried by this method, based on consumerCodes
